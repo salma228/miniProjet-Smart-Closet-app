@@ -1,28 +1,27 @@
 {% extends "layout.html" %}
-{% block title %}Add items{% endblock %}
+{% block title %}{{ t("Add items") }}{% endblock %}
 {% block page %}
 <form action="/closet/add" method="POST" enctype="multipart/form-data" class="add-grid">
   <div>
     <div class="frame" id="frame">
       <video id="vid" autoplay playsinline muted hidden></video>
-      <img id="prev" alt="Preview of your piece" hidden>
-      <span id="hint">Take a photo or upload one</span>
+      <img id="prev" alt="{{ t('Preview of your piece') }}" hidden>
+      <span id="hint">{{ t("Take a photo or upload one") }}</span>
     </div>
     <div class="src">
-      <button type="button" class="btn ghost sm" id="open">Take photo</button>
-      <button type="button" class="btn sm" id="snap" hidden>Capture</button>
-      <label class="btn ghost sm upl">Upload<input type="file" name="image" id="up" accept="image/*"></label>
+      <button type="button" class="btn ghost sm" id="open">{{ t("Take photo") }}</button>
+      <button type="button" class="btn sm" id="snap" hidden>{{ t("Capture") }}</button>
+      <label class="btn ghost sm upl">{{ t("Upload") }}<input type="file" name="image" id="up" accept="image/*"></label>
     </div>
     <input type="file" name="shot" id="shot" accept="image/*" capture="environment" hidden>
   </div>
   <div class="form-col">
-    <label class="field"><span>Name</span><input type="text" name="name" placeholder="Linen wide-leg trousers" required></label>
-    <label class="field"><span>Category</span>
-      <select name="category">{% for c in categories %}<option value="{{ c }}">{{ c.title() }}</option>{% endfor %}</select></label>
-    <label class="field"><span>Main color</span>
-      <input type="text" name="color" list="colors" placeholder="beige" required>
-      <datalist id="colors">{% for c in ['black','white','beige','grey','navy','brown','red','pink','green','blue','purple','yellow'] %}<option value="{{ c }}">{% endfor %}</datalist></label>
-    <button class="btn">Add to wardrobe</button>
+    <label class="field"><span>{{ t("Name") }}</span><input type="text" name="name" placeholder="Linen wide-leg trousers" required></label>
+    <label class="field"><span>{{ t("Category") }}</span>
+      <select name="category">{% for c in categories %}<option value="{{ c }}">{{ t(c.title()) }}</option>{% endfor %}</select></label>
+    <label class="field"><span>{{ t("Main color") }}</span>
+      <select name="color">{% for c in ['black','white','beige','grey','navy','brown','red','pink','green','blue','purple','yellow'] %}<option value="{{ c }}">{{ t(c) }}</option>{% endfor %}</select></label>
+    <button class="btn">{{ t("Add to wardrobe") }}</button>
   </div>
 </form>
 <script>

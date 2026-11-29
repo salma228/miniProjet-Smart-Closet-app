@@ -1,5 +1,5 @@
 from flask import (Flask, render_template, request, redirect, url_for,
-                   session, flash, send_from_directory, abort)
+                   session, flash as _flash, send_from_directory, abort)
 from functools import wraps
 from datetime import date
 import calendar as pycal
@@ -10,11 +10,32 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 import database
 import email_utils
 import recommender  # the file containing get_outfit_recommendation
+import translations
+import weather_labels
 
+WEATHER_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "processed", "weather_en.csv")
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "salma_super_secret_key_2026")
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB uploads
 database.initialize_db()
+
+
+def flash(msg, category="message"):
+    _flash(translations.t(msg, session.get("lang", "en")), category)
+
+
+@app.context_processor
+def inject_i18n():
+    lang = session.get("lang", "en")
+    return dict(t=lambda text, **kw: translations.t(text, lang, **kw),
+                lang=lang, text_dir="rtl" if lang == "ar" else "ltr")
+
+
+@app.route('/lang/<code>')
+def set_lang(code):
+    if code in translations.LANGS:
+        session['lang'] = code
+    return redirect(request.referrer or url_for('login'))
 
 
 def login_required(view):
@@ -45,10 +66,16 @@ def login():
 
 @app.route('/signup', methods=['POST'])
 def signup():
-    success, message = database.register_user(
-        request.form['email'], request.form['username'], request.form['password'])
-    flash("Account created! Please log in." if success else message,
-          "success" if success else "error")
+    email = request.form['email'].strip().lower()
+    username = request.form['username'].strip()
+    success, message = database.register_user(email, username, request.form['password'])
+    if success:
+        session['logged_in'] = True
+        session['email'] = email
+        session['username'] = username
+        flash("Welcome! Your account is ready.", "success")
+        return redirect(url_for('dashboard'))
+    flash(message, "error")
     return redirect(url_for('login'))
 
 
@@ -74,7 +101,7 @@ def reset():
 def render_stylist(result=None, weather=None, temp=None):
     return render_template(
         'dashboard.html', result=result, weather=weather, temp=temp,
-        weather_options=database.get_weather_options(),
+        weather_options=weather_labels.get_options(WEATHER_CSV),
         closet_count=len(database.get_closet(session['email'])))
 
 
@@ -97,10 +124,12 @@ def recommend():
         flash("Pick the weather first.", "error")
         return redirect(url_for('dashboard'))
     temp = int(temp) if temp.is_integer() else temp
-    result = recommender.get_outfit_recommendation(session['email'], weather, temp)
+    result = recommender.get_outfit_recommendation(
+        session['email'], weather_labels.to_dataset(weather), temp)
     if result.get("error"):
         flash(result["error"], "error")
         return redirect(url_for('dashboard'))
+    result['weather'] = weather  # show what the person picked
     return render_stylist(result, weather, temp)
 
 
@@ -162,16 +191,19 @@ def calendar():
     py, pm = (y - 1, 12) if m == 1 else (y, m - 1)
     ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
     sel = request.args.get('d')
+    sel_parts = None
     try:
-        sel_label = date.fromisoformat(sel).strftime("%A, %B %d") if sel else None
+        if sel:
+            d_ = date.fromisoformat(sel)
+            sel_parts = (pycal.day_name[d_.weekday()], pycal.month_name[d_.month], d_.day)
     except ValueError:
-        sel, sel_label = None, None
+        sel = None
     return render_template(
         'calendar.html', year=y, month=m, today=today.isoformat(),
         weeks=pycal.Calendar(firstweekday=0).monthdayscalendar(y, m),
-        month_label=date(y, m, 1).strftime("%B %Y"), history=history,
+        month_name=pycal.month_name[m], history=history,
         cur_m=f"{y:04d}-{m:02d}", prev_m=f"{py:04d}-{pm:02d}", next_m=f"{ny:04d}-{nm:02d}",
-        sel=sel, sel_label=sel_label, sel_entry=history.get(sel) if sel else None)
+        sel=sel, sel_parts=sel_parts, sel_entry=history.get(sel) if sel else None)
 
 
 # ---------- profile ----------
@@ -201,10 +233,11 @@ def toggle_theme():
 
 @app.route('/logout')
 def logout():
+    keep = {k: session[k] for k in ('lang', 'dark_mode') if k in session}
     session.clear()
+    session.update(keep)
     return redirect(url_for('login'))
 
 
 if __name__ == '__main__':
-    app.run(debug=True, host="0.0.0.0")
-
+    app.run(debug=True)

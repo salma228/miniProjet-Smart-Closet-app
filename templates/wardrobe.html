@@ -1,27 +1,28 @@
 {% extends "layout.html" %}
-{% block title %}Wardrobe{% endblock %}
+{% block title %}{{ t("Wardrobe") }}{% endblock %}
 {% block page %}
 {% if closet %}
-  <div class="chips" role="group" aria-label="Filter by category">
-    <button class="chip" type="button" data-filter="ALL" aria-pressed="true">All ({{ closet|length }})</button>
-    {% for c in categories %}<button class="chip" type="button" data-filter="{{ c }}" aria-pressed="false">{{ c.title() }}</button>{% endfor %}
+  <div class="chips" role="group" aria-label="{{ t('Filter by category') }}">
+    <button class="chip" type="button" data-filter="ALL" aria-pressed="true">{{ t("All ({n})", n=closet|length) }}</button>
+    {% for c in categories %}<button class="chip" type="button" data-filter="{{ c }}" aria-pressed="false">{{ t(c.title()) }}</button>{% endfor %}
   </div>
   <div class="grid">
     {% for it in closet %}
     <article class="item" data-cat="{{ it.category }}">
       <img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}" loading="lazy">
-      <p>{{ it.name }}<br><small>{{ it.category.title() }}, {{ it.color }}</small></p>
-      <form action="/closet/delete/{{ it.item_id }}" method="POST" onsubmit="return confirm('Remove this piece?')"><button class="link">Remove</button></form>
+      <p>{{ it.name }}<br><small>{{ t(it.category.title()) }}, {{ t(it.color|string) }}</small></p>
+      <form action="/closet/delete/{{ it.item_id }}" method="POST" data-confirm="{{ t('Remove this piece?') }}"><button class="link">{{ t("Remove") }}</button></form>
     </article>
     {% endfor %}
   </div>
   <script>
+  document.querySelectorAll('form[data-confirm]').forEach(f=>f.addEventListener('submit',e=>{if(!confirm(f.dataset.confirm))e.preventDefault()}));
   document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{
     document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c===b));
     document.querySelectorAll('.item').forEach(i=>i.hidden=b.dataset.filter!=='ALL'&&i.dataset.cat!==b.dataset.filter);
   }));
   </script>
 {% else %}
-  <div class="empty">Your wardrobe is empty. Add your first piece to get outfit suggestions.<br><a class="btn sm" href="/add">Add items</a></div>
+  <div class="empty">{{ t("Your wardrobe is empty. Add your first piece to get outfit suggestions.") }}<br><a class="btn sm" href="/add">{{ t("Add items") }}</a></div>
 {% endif %}
 {% endblock %}

@@ -184,11 +184,7 @@ def save_outfit(email, weather, temperature, ids):
     pd.concat([df, pd.DataFrame([row])], ignore_index=True).to_csv(history_csv, index=False)
 
 
-def get_weather_options():
-    path = os.path.join(base_dir, "data", "processed", "weather_en.csv")
-    if os.path.exists(path):
-        return sorted(pd.read_csv(path)["Weather"].dropna().unique())
-    return ["Sunny", "Cloudy", "Rainy", "Snowy"]
+# ---- NEW (for the calendar): paste at the bottom of src/database.py too ----
 
 def get_history(email):
     """Returns {'YYYY-MM-DD': {'weather', 'temperature', 'items': [...]}} (last entry per day wins)."""

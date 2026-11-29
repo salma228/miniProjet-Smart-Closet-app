@@ -1,0 +1,5 @@
+<div class="lang" role="group" aria-label="{{ t('Language') }}">
+  {% for code, label in [('en','EN'),('fr','FR'),('ar','ع')] %}
+  <a href="/lang/{{ code }}" lang="{{ code }}" hreflang="{{ code }}" {% if lang == code %}aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</div>

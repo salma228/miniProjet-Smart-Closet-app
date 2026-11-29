@@ -1,15 +1,20 @@
 {% extends "layout.html" %}
-{% block title %}Stylist{% endblock %}
+{% block title %}{{ t("Stylist") }}{% endblock %}
 {% block page %}
 <div class="chat">
   <div class="msg">
     <div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
-    <div class="bubble">Hi {{ session.get('username') }}. Tell me the weather and temperature, and I'll put an outfit together from your wardrobe.</div>
+    <div class="bubble">{{ t("Hi {name}. Tell me the weather and temperature, and I'll put an outfit together from your wardrobe.", name=session.get('username')) }}</div>
   </div>
+
+  {% if closet_count > 0 and not result %}
+  <div class="msg"><div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
+    <div class="bubble">{{ t("Which city are you in? I'll check the weather and pick your outfit.") }}</div></div>
+  {% endif %}
 
   {% if closet_count == 0 %}
   <div class="msg"><div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
-    <div class="bubble">Your wardrobe is empty. Add a few pieces first.<div class="actions" style="margin-top:8px"><a class="btn sm" href="/add">Add items</a></div></div></div>
+    <div class="bubble">{{ t("Your wardrobe is empty. Add a few pieces first.") }}<div class="actions" style="margin-top:8px"><a class="btn sm" href="/add">{{ t("Add items") }}</a></div></div></div>
   {% endif %}
 
   {% if result and result.outfit %}
@@ -17,15 +22,15 @@
   <div class="msg" id="reply">
     <div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
     <div class="bubble">
-      Here's what I'd wear:
+      {{ t("Here's what I'd wear:") }}
       <div class="look">
         {% for cat in ['HIJAB','OUTER','TOP','BOTTOM','FOOTWEAR'] %}
           {% set it = result.outfit.get(cat) %}
           {% if it %}
             <div class="tile"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}">
-              <p><b>{{ cat.title() }}</b>{{ it.name }}{% if it.warning %}<span class="warn">{{ it.warning }}</span>{% endif %}</p></div>
+              <p><b>{{ t(cat.title()) }}</b>{{ it.name }}{% if it.warning %}<span class="warn">{{ t("You wore this recently (within 3 days)") }}</span>{% endif %}</p></div>
           {% elif cat in result.missing_categories %}
-            <div class="tile missing"><div class="ph"></div><p><b>{{ cat.title() }}</b>None yet</p></div>
+            <div class="tile missing"><div class="ph"></div><p><b>{{ t(cat.title()) }}</b>{{ t("None yet") }}</p></div>
           {% endif %}
         {% endfor %}
       </div>
@@ -34,36 +39,83 @@
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">
           {% for cat, it in result.outfit.items() if it %}<input type="hidden" name="{{ cat|lower }}_id" value="{{ it.item_id }}">{% endfor %}
-          <button class="btn sm">Wear this today</button>
+          <button class="btn sm">{{ t("Wear this today") }}</button>
         </form>
         <form action="/recommend" method="POST">
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">
-          <button class="btn ghost sm">Try another</button>
+          <button class="btn ghost sm">{{ t("Try another") }}</button>
         </form>
       </div>
     </div>
   </div>
-  {% for m in result.messages %}
+  {% for c in result.missing_categories %}
   <div class="msg"><div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
-    <div class="bubble">{{ m }}{% if loop.first %}<div class="actions" style="margin-top:8px"><a class="btn ghost sm" href="/add">Add items</a></div>{% endif %}</div></div>
+    <div class="bubble">{{ t("I didn't find a {cat} in your closet. Do you want to add one or continue without it?", cat=t(c.title())|lower) }}{% if loop.first %}<div class="actions" style="margin-top:8px"><a class="btn ghost sm" href="/add">{{ t("Add items") }}</a></div>{% endif %}</div></div>
   {% endfor %}
+  {% if 'OUTER' in result.missing_categories and result.temperature|float < 15 %}
+  <div class="msg"><div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
+    <div class="bubble">{{ t("Friendly reminder: It's {temp}°C outside and you have no outerwear. You might feel cold!", temp=result.temperature) }}</div></div>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}
 {% block after %}
-<form class="composer" action="/recommend" method="POST">
+<form class="composer" id="composer" action="/recommend" method="POST"
+      data-need="{{ t('Type your city, or enter the weather manually.') }}"
+      data-nf="{{ t('City not found.') }}"
+      data-err="{{ t('Could not get the weather. Pick it manually.') }}">
   <div class="composer-in">
-    <div class="pills" role="radiogroup" aria-label="Weather">
-      {% for w in weather_options %}
-      <label class="pill"><input type="radio" name="weather" value="{{ w }}" {{ 'checked' if (weather == w or (not weather and loop.first)) }}><span>{{ w }}</span></label>
-      {% endfor %}
+    <div class="manual" id="manual" hidden>
+      <div class="pills" role="radiogroup" aria-label="{{ t('Weather') }}">
+        {% for w in weather_options %}
+        <label class="pill"><input type="radio" name="weather" value="{{ w }}" {{ 'checked' if (weather == w or (not weather and loop.first)) }}><span>{{ t(w) }}</span></label>
+        {% endfor %}
+      </div>
+      <label class="tempf">{{ t("Temp °C") }} <input type="number" name="temperature" min="-30" max="55" step="1" value="{{ temp if temp is not none else 20 }}"></label>
     </div>
     <div class="send">
-      <label>Temp °C <input type="number" name="temperature" min="-30" max="55" step="1" value="{{ temp if temp is not none else 20 }}" required></label>
-      <button class="btn">Pick my outfit</button>
+      <input type="text" id="city" placeholder="{{ t('Your city') }}" aria-label="{{ t('Your city') }}" autocomplete="address-level2">
+      <button class="btn" id="go" type="submit">{{ t("Pick my outfit") }}</button>
+      <button class="btn ghost sm" id="tgl" type="button" aria-expanded="false" aria-controls="manual" title="{{ t('Enter the weather manually') }}">{{ t("Manual") }}</button>
     </div>
+    <div class="wstatus" id="wstatus" role="status"></div>
   </div>
 </form>
-<script>document.getElementById('reply')?.scrollIntoView({block:'start'});</script>
+<script>
+document.getElementById('reply')?.scrollIntoView({block:'start'});
+(function(){
+const $=id=>document.getElementById(id),form=$('composer'),city=$('city'),st=$('wstatus'),man=$('manual'),tgl=$('tgl'),go=$('go'),D=form.dataset;
+const KEYS={clear:['sun','clear'],cloud:['cloud','overcast'],fog:['fog','mist','cloud'],rain:['rain','drizzle','shower'],snow:['snow'],storm:['storm','thunder','rain']};
+function grp(c){if(c<=1)return'clear';if(c<=3)return'cloud';if(c===45||c===48)return'fog';if((c>=51&&c<=67)||(c>=80&&c<=82))return'rain';if((c>=71&&c<=77)||c===85||c===86)return'snow';if(c>=95)return'storm';return'cloud'}
+function setManual(on){man.hidden=!on;city.hidden=on;st.textContent='';tgl.setAttribute('aria-expanded',on);tgl.classList.toggle('on',on)}
+tgl.addEventListener('click',()=>setManual(man.hidden));
+async function live(c){
+  try{
+    const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(c)+'&language='+document.documentElement.lang)).json();
+    const p=g.results&&g.results[0];
+    if(!p)return D.nf;
+    const w=await(await fetch('https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&timezone=auto&latitude='+p.latitude+'&longitude='+p.longitude)).json();
+    const radios=[...document.querySelectorAll('input[name=weather]')];
+    const hit=KEYS[grp(w.current.weather_code)].map(k=>radios.find(r=>r.value.toLowerCase().includes(k))).find(Boolean);
+    document.querySelector('input[name=temperature]').value=Math.round(w.current.temperature_2m);
+    if(!hit)return D.err;
+    hit.checked=true;
+    try{localStorage.setItem('sc_city',c)}catch(e){}
+    return null;
+  }catch(e){return D.err}
+}
+form.addEventListener('submit',async e=>{
+  if(!man.hidden)return;
+  e.preventDefault();
+  const c=city.value.trim();
+  if(!c){st.textContent=D.need;city.focus();return}
+  go.disabled=true;st.textContent='…';
+  const msg=await live(c);
+  if(!msg){form.submit();return}
+  go.disabled=false;setManual(true);st.textContent=msg;
+});
+try{const s=localStorage.getItem('sc_city');if(s)city.value=s}catch(e){}
+})();
+</script>
 {% endblock %}

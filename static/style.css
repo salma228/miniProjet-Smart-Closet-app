@@ -11,7 +11,7 @@ input:focus-visible,select:focus-visible,.btn:focus-visible,.chip:focus-visible,
 .btn{display:inline-block;width:100%;padding:11px 16px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);font:600 1rem 'Figtree',sans-serif;cursor:pointer;text-align:center}
 .btn:hover{filter:brightness(1.08)}.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--border);width:auto}
 .btn.sm{width:auto;padding:7px 12px;font-size:.875rem}
-.theme-form{position:fixed;top:12px;right:12px;z-index:5}
+.top-tools{position:fixed;top:12px;inset-inline-end:12px;z-index:5;display:flex;gap:8px;align-items:center}
 .theme-btn{background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:99px;padding:6px 14px;font:inherit;font-size:.8125rem;cursor:pointer}
 .flashes{max-width:1100px;margin:0 auto 12px;display:grid;gap:8px}
 .flash{padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font-size:.9375rem}
@@ -51,7 +51,7 @@ body.app-body{padding:0}
 @media(max-width:720px){
  .app{grid-template-columns:1fr}
  .menu-btn{display:grid}
- .side{position:fixed;top:0;left:0;bottom:0;width:240px;height:100%;z-index:20;transform:translateX(-100%);visibility:hidden}
+ .side{position:fixed;top:0;inset-inline-start:0;bottom:0;width:240px;height:100%;z-index:20;transform:translateX(-100%);visibility:hidden}
  .app.open .side{transform:none;visibility:visible;box-shadow:4px 0 24px rgba(0,0,0,.35)}
  .scrim{position:fixed;inset:0;background:rgba(20,8,32,.5);z-index:15}
  .app.open .scrim{display:block}
@@ -63,8 +63,8 @@ body.app-body{padding:0}
 .msg{display:flex;gap:10px;align-items:flex-start}.msg.me{justify-content:flex-end}
 .agent-av{flex:none;width:32px;height:32px;border-radius:50%;background:var(--purple);color:var(--surface);display:grid;place-items:center}
 .agent-av svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
-.bubble{background:var(--surface);border:1px solid var(--border);border-radius:4px 16px 16px 16px;padding:10px 14px;min-width:0}
-.me .bubble{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);border-radius:16px 4px 16px 16px}
+.bubble{background:var(--surface);border:1px solid var(--border);border-radius:16px;border-start-start-radius:4px;padding:10px 14px;min-width:0}
+.me .bubble{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);border-radius:16px;border-start-end-radius:4px}
 .look{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px;margin:10px 0 12px}
 .tile img,.tile .ph{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:var(--border);display:block}
 .tile.missing .ph{border:1.5px dashed var(--muted);background:none}
@@ -118,3 +118,17 @@ body.app-body{padding:0}
 .card .avatar{width:64px;height:64px;font-size:1.5rem;margin-bottom:12px}
 .stats{display:flex;gap:28px;margin:18px 0}.stats b{display:block;font:700 1.5rem 'Bricolage Grotesque',sans-serif}.stats span{color:var(--muted);font-size:.875rem}
 .card .actions{margin-top:6px}
+
+/* language switch + RTL */
+.lang{display:flex;border:1px solid var(--border);border-radius:99px;background:var(--surface);overflow:hidden}
+.lang a{padding:6px 10px;font-size:.8125rem;font-weight:600;text-decoration:none;color:var(--ink)}
+.lang a[aria-current]{background:var(--purple);color:var(--surface)}
+.lang a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.bar-r{display:flex;align-items:center;gap:10px}
+html[lang=ar],html[lang=ar] *{font-family:'Cairo',system-ui,sans-serif;letter-spacing:0}
+[dir=rtl] .cal-head .btn{transform:scaleX(-1)}
+@media(max-width:720px){[dir=rtl] .side{transform:translateX(100%)}}
+.cityrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.cityrow input{width:170px}.wstatus{font-size:.875rem;color:var(--muted)}
+.manual{margin-bottom:10px}.manual .tempf{display:flex;align-items:center;gap:8px;font-size:.875rem;font-weight:600}.manual .tempf input{width:84px}
+.send #city{flex:1;min-width:0}.send #go{flex:none}.send #tgl{flex:none}.btn.ghost.on{background:var(--purple);color:var(--surface);border-color:var(--purple)}
+.wstatus{font-size:.875rem;color:var(--muted);margin-top:6px;min-height:1.25em}

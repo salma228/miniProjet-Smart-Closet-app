@@ -34,6 +34,7 @@
           {% endif %}
         {% endfor %}
       </div>
+      {% if result.match %}<p class="match">{{ t("Color match: {level}", level=t(result.match)) }}</p>{% endif %}
       <div class="actions">
         <form action="/wear" method="POST">
           <input type="hidden" name="weather" value="{{ result.weather }}">

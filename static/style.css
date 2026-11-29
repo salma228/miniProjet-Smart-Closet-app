@@ -132,3 +132,4 @@ html[lang=ar],html[lang=ar] *{font-family:'Cairo',system-ui,sans-serif;letter-sp
 .manual{margin-bottom:10px}.manual .tempf{display:flex;align-items:center;gap:8px;font-size:.875rem;font-weight:600}.manual .tempf input{width:84px}
 .send #city{flex:1;min-width:0}.send #go{flex:none}.send #tgl{flex:none}.btn.ghost.on{background:var(--purple);color:var(--surface);border-color:var(--purple)}
 .wstatus{font-size:.875rem;color:var(--muted);margin-top:6px;min-height:1.25em}
+.match{margin:0 0 10px;font-size:.875rem;color:var(--muted)}

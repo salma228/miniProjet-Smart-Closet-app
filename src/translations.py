@@ -104,6 +104,8 @@ TR.update({
  "Enter the weather manually": {"fr": "Saisir la météo manuellement", "ar": "إدخال الطقس يدويًا"},
  "Type your city, or enter the weather manually.": {"fr": "Saisissez votre ville, ou entrez la météo manuellement.", "ar": "اكتب مدينتك أو أدخل الطقس يدويًا."},
  "Your city": {"fr": "Votre ville", "ar": "مدينتك"},
+ "Color match: {level}": {"fr": "Harmonie des couleurs : {level}", "ar": "تناسق الألوان: {level}"},
+ "Great": {"fr": "Excellente", "ar": "ممتاز"}, "Good": {"fr": "Bonne", "ar": "جيد"}, "Okay": {"fr": "Correcte", "ar": "مقبول"},
  "City": {"fr": "Ville", "ar": "المدينة"},
  "Use live weather": {"fr": "Météo en direct", "ar": "الطقس الآن"},
  "City not found.": {"fr": "Ville introuvable.", "ar": "لم يتم العثور على المدينة."},

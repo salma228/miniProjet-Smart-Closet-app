@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block title %}{{ t("Add items") }}{% endblock %}
 {% block page %}
-<form action="/closet/add" method="POST" enctype="multipart/form-data" class="add-grid">
+<form action="/closet/add" method="POST" enctype="multipart/form-data" class="add-grid"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div>
     <div class="frame" id="frame">
       <video id="vid" autoplay playsinline muted hidden></video>
@@ -18,7 +18,11 @@
   <div class="form-col">
     <label class="field"><span>{{ t("Name") }}</span><input type="text" name="name" placeholder="Linen wide-leg trousers" required></label>
     <label class="field"><span>{{ t("Category") }}</span>
-      <select name="category">{% for c in categories %}<option value="{{ c }}">{{ t(c.title()) }}</option>{% endfor %}</select></label>
+      <select name="category" id="cat">{% for c in categories %}<option value="{{ c }}">{{ t(c.title()) }}</option>{% endfor %}</select></label>
+    {% for c, opts in types.items() if opts %}
+    <label class="field typef" data-cat="{{ c }}" {{ 'hidden' if c != categories[0] }}><span>{{ t("Type (optional)") }}</span>
+      <select name="type" {{ 'disabled' if c != categories[0] }}><option value="">{{ t("Not sure") }}</option>{% for o in opts %}<option value="{{ o }}">{{ t(type_labels[o]) }}</option>{% endfor %}</select></label>
+    {% endfor %}
     <label class="field"><span>{{ t("Main color") }}</span>
       <select name="color">{% for c in ['black','white','beige','grey','navy','brown','red','pink','green','blue','purple','yellow'] %}<option value="{{ c }}">{{ t(c) }}</option>{% endfor %}</select></label>
     <button class="btn">{{ t("Add to wardrobe") }}</button>
@@ -40,5 +44,6 @@ shot.onchange=()=>{if(shot.files[0]){up.value='';show(shot.files[0])}};
 snap.onclick=()=>{const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);
   c.toBlob(b=>{const f=new File([b],'shot.jpg',{type:'image/jpeg'}),dt=new DataTransfer();dt.items.add(f);shot.files=dt.files;up.value='';show(f);stop()},'image/jpeg',.9)};
 up.onchange=()=>{if(up.files[0]){shot.value='';show(up.files[0])}};
+$('cat').addEventListener('change',()=>document.querySelectorAll('.typef').forEach(l=>{const on=l.dataset.cat===$('cat').value;l.hidden=!on;l.querySelector('select').disabled=!on}));
 </script>
 {% endblock %}

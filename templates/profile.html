@@ -10,7 +10,7 @@
     <div><b>{{ days_logged }}</b><span>{{ t("days logged") }}</span></div>
   </div>
   <div class="actions">
-    <form action="/toggle_theme" method="POST"><button class="btn ghost sm">{{ t('Light mode') if session.get('dark_mode') else t('Dark mode') }}</button></form>
+    <form action="/toggle_theme" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">{{ t('Light mode') if session.get('dark_mode') else t('Dark mode') }}</button></form>
     <a class="btn sm" href="/logout">{{ t("Log out") }}</a>
   </div>
 </div>

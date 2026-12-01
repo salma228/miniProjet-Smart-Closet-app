@@ -6,3 +6,4 @@ data/my_closet.csv
 data/outfit_history.csv
 data/closet_*.csv
 data/history_*.csv
+.secret_key

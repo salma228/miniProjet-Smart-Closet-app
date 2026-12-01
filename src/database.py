@@ -1,11 +1,12 @@
 import os
+import uuid
+import hmac
+import hashlib
+import secrets
 import pandas as pd
 from PIL import Image
 from datetime import datetime, timedelta
-import uuid
-import hashlib
-import random
-import string
+from werkzeug.security import generate_password_hash, check_password_hash
 
 CATEGORIES = ["TOP", "BOTTOM", "OUTER", "FOOTWEAR", "HIJAB"]
 
@@ -14,122 +15,185 @@ data_dir = os.path.join(base_dir, "data")
 images_dir = os.path.join(data_dir, "user_images")
 users_csv = os.path.join(data_dir, "users.csv")
 
+# ---- security settings ----
+MIN_PASSWORD = 8          # shortest allowed password
+MAX_FAILED_LOGINS = 5     # wrong passwords before the account is locked
+LOCK_MINUTES = 10         # how long the lock lasts
+MAX_RESET_TRIES = 5       # wrong reset codes before the code is cancelled
+TIME_FMT = "%Y-%m-%d %H:%M:%S"
+USER_COLUMNS = ["email", "username", "password_hash", "reset_token", "token_expiry",
+                "failed_logins", "locked_until", "reset_attempts"]
+
+
 def initialize_db():
     os.makedirs(images_dir, exist_ok=True)
     if not os.path.exists(users_csv) or os.path.getsize(users_csv) == 0:
-        df = pd.DataFrame(columns=["email", "username", "password_hash", "reset_token", "token_expiry"])
+        pd.DataFrame(columns=USER_COLUMNS).to_csv(users_csv, index=False)
+        return
+    df = pd.read_csv(users_csv, dtype=str, keep_default_na=False)
+    missing = [c for c in USER_COLUMNS if c not in df.columns]
+    if missing:                                   # older files get the new columns
+        for c in missing:
+            df[c] = ""
         df.to_csv(users_csv, index=False)
-    else:
-        df = pd.read_csv(users_csv)
-        updated = False
-        if "reset_token" not in df.columns:
-            df["reset_token"] = None
-            updated = True
-        if "token_expiry" not in df.columns:
-            df["token_expiry"] = None
-            updated = True
-        if updated:
-            df.to_csv(users_csv, index=False)
 
+
+def _users():
+    initialize_db()
+    return pd.read_csv(users_csv, dtype=str, keep_default_na=False)
+
+
+def _save_users(df):
+    df.to_csv(users_csv, index=False)
+
+
+def _row(df, email):
+    """Index of the user with this email, or None."""
+    hits = df.index[df["email"].str.lower() == email.strip().lower()]
+    return hits[0] if len(hits) else None
+
+
+def _expired(timestamp):
+    try:
+        return datetime.now() > datetime.strptime(timestamp, TIME_FMT)
+    except ValueError:
+        return True
+
+
+# ---- passwords: salted + slow hashing (the old accounts are upgraded when they log in) ----
 def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+    return generate_password_hash(password, method="pbkdf2:sha256")
+
+
+_DUMMY_HASH = hash_password("dummy-password")      # used so unknown accounts cost the same time
+
+
+def _is_legacy(stored):
+    """Old accounts used a plain SHA-256: exactly 64 hex characters."""
+    return len(stored) == 64 and all(c in "0123456789abcdef" for c in stored.lower())
+
+
+def verify_password(stored, password):
+    if _is_legacy(stored):
+        return hmac.compare_digest(stored.lower(), hashlib.sha256(password.encode()).hexdigest())
+    return check_password_hash(stored, password)
+
 
 def register_user(email, username, password):
-    initialize_db()
-    df = pd.read_csv(users_csv)
+    df = _users()
     email = email.strip().lower()
     username = username.strip()
-    
-    if email in df['email'].astype(str).str.lower().values:
+    if "@" not in email or "." not in email.split("@")[-1]:
+        return False, "Enter a valid email address."
+    if not username:
+        return False, "Pick a username"
+    if len(password) < MIN_PASSWORD:
+        return False, "Password must be at least 8 characters."
+    if email in df["email"].str.lower().values:
         return False, "Email already registered."
-    if username.lower() in df['username'].astype(str).str.lower().values:
+    if username.lower() in df["username"].str.lower().values:
         return False, "Username already taken."
-        
-    new_user = {
-        "email": email, "username": username, "password_hash": hash_password(password),
-        "reset_token": None, "token_expiry": None
-    }
-    df = pd.concat([df, pd.DataFrame([new_user])], ignore_index=True)
-    df.to_csv(users_csv, index=False)
+    row = {c: "" for c in USER_COLUMNS}
+    row.update(email=email, username=username, password_hash=hash_password(password))
+    _save_users(pd.concat([df, pd.DataFrame([row])], ignore_index=True))
     return True, "Account created successfully!"
 
-def authenticate_user(login_input, password):
-    initialize_db()
-    df = pd.read_csv(users_csv)
-    login_input = login_input.strip().lower()
-    
-    df['email'] = df['email'].astype(str)
-    df['username'] = df['username'].astype(str)
-    
-    user_row = df[(df['email'].str.lower() == login_input) | (df['username'].str.lower() == login_input)]
-    
-    if user_row.empty:
-        return False, None, None
-        
-    stored_hash = user_row.iloc[0]['password_hash']
-    if stored_hash == hash_password(password):
-        return True, user_row.iloc[0]['username'], user_row.iloc[0]['email']
-    return False, None, None
 
+def authenticate_user(login_input, password):
+    """Returns (status, username, email) where status is 'ok', 'bad' or 'locked'."""
+    df = _users()
+    li = login_input.strip().lower()
+    hits = df.index[(df["email"].str.lower() == li) | (df["username"].str.lower() == li)]
+    if not len(hits):
+        check_password_hash(_DUMMY_HASH, password)     # same work as a real check
+        return "bad", None, None
+    i = hits[0]
+    if df.at[i, "locked_until"] and not _expired(df.at[i, "locked_until"]):
+        return "locked", None, None
+    if verify_password(df.at[i, "password_hash"], password):
+        if _is_legacy(df.at[i, "password_hash"]):
+            df.at[i, "password_hash"] = hash_password(password)   # upgrade old account
+        df.at[i, "failed_logins"] = ""
+        df.at[i, "locked_until"] = ""
+        _save_users(df)
+        return "ok", df.at[i, "username"], df.at[i, "email"]
+    fails = int(df.at[i, "failed_logins"] or 0) + 1
+    if fails >= MAX_FAILED_LOGINS:
+        df.at[i, "locked_until"] = (datetime.now() + timedelta(minutes=LOCK_MINUTES)).strftime(TIME_FMT)
+        fails = 0
+    df.at[i, "failed_logins"] = str(fails)
+    _save_users(df)
+    return "bad", None, None
+
+
+# ---- password reset ----
 def generate_reset_token(email):
-    initialize_db()
-    df = pd.read_csv(users_csv)
-    email = email.strip().lower()
-    
-    if email not in df['email'].astype(str).str.lower().values:
+    """Returns a new 6-digit code, or None (unknown email, or a code was sent less than a minute ago)."""
+    df = _users()
+    i = _row(df, email)
+    if i is None:
         return None
-        
-    token = ''.join(random.choices(string.digits, k=6))
-    expiry = (datetime.now() + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
-    
-    df.loc[df['email'].astype(str).str.lower() == email, 'reset_token'] = token
-    df.loc[df['email'].astype(str).str.lower() == email, 'token_expiry'] = expiry
-    df.to_csv(users_csv, index=False)
+    old = df.at[i, "token_expiry"]
+    if old and not _expired(old):
+        issued = datetime.strptime(old, TIME_FMT) - timedelta(minutes=15)
+        if datetime.now() - issued < timedelta(minutes=1):
+            return None
+    token = f"{secrets.randbelow(10**6):06d}"                       # unpredictable, unlike random
+    df.at[i, "reset_token"] = generate_password_hash(token, method="pbkdf2:sha256")   # only a hash is stored
+    df.at[i, "token_expiry"] = (datetime.now() + timedelta(minutes=15)).strftime(TIME_FMT)
+    df.at[i, "reset_attempts"] = "0"
+    _save_users(df)
     return token
 
+
 def reset_password(email, token, new_password):
-    initialize_db()
-    df = pd.read_csv(users_csv)
-    email = email.strip().lower()
-    
-    user_row = df[df['email'].astype(str).str.lower() == email]
-    if user_row.empty:
-        return False, "Email not found."
-        
-    stored_token = str(user_row.iloc[0]['reset_token'])
-    stored_expiry = user_row.iloc[0]['token_expiry']
-    
-    if stored_token != token:
-        return False, "Invalid reset code."
-        
-    if pd.isna(stored_expiry) or datetime.now() > pd.to_datetime(stored_expiry):
-        return False, "Reset code has expired. Please request a new one."
-        
-    df.loc[df['email'].astype(str).str.lower() == email, 'password_hash'] = hash_password(new_password)
-    df.loc[df['email'].astype(str).str.lower() == email, 'reset_token'] = None
-    df.loc[df['email'].astype(str).str.lower() == email, 'token_expiry'] = None
-    df.to_csv(users_csv, index=False)
+    generic = (False, "Invalid or expired code.")     # never says which part was wrong
+    if len(new_password or "") < MIN_PASSWORD:
+        return False, "Password must be at least 8 characters."
+    df = _users()
+    i = _row(df, email or "")
+    if i is None:
+        return generic
+    stored = df.at[i, "reset_token"]
+    tries = int(df.at[i, "reset_attempts"] or 0)
+    if not stored or _expired(df.at[i, "token_expiry"]) or tries >= MAX_RESET_TRIES:
+        return generic
+    if not check_password_hash(stored, (token or "").strip()):
+        tries += 1
+        df.at[i, "reset_attempts"] = str(tries)
+        if tries >= MAX_RESET_TRIES:                   # too many guesses: cancel the code
+            df.at[i, "reset_token"] = ""
+        _save_users(df)
+        return generic
+    for col in ("reset_token", "token_expiry", "reset_attempts", "failed_logins", "locked_until"):
+        df.at[i, col] = ""
+    df.at[i, "password_hash"] = hash_password(new_password)
+    _save_users(df)
     return True, "Password reset successfully! You can now log in."
+
 
 def get_user_files(email):
     safe_email = "".join(x for x in email if x.isalnum())
     closet_csv = os.path.join(data_dir, f"closet_{safe_email}.csv")
     history_csv = os.path.join(data_dir, f"history_{safe_email}.csv")
-    
+
     if not os.path.exists(closet_csv):
         pd.DataFrame(columns=["item_id", "image_path", "category", "color", "name", "date_added"]).to_csv(closet_csv, index=False)
     if not os.path.exists(history_csv):
         pd.DataFrame(columns=["date", "weather", "temperature", "top_id", "bottom_id", "outer_id", "footwear_id", "hijab_id"]).to_csv(history_csv, index=False)
     return closet_csv, history_csv
 
-# ---- Paste at the bottom of src/database.py ----
 
+# ---- wardrobe and history ----
 def get_closet(email):
     closet_csv, _ = get_user_files(email)
-    return pd.read_csv(closet_csv, dtype=str)
+    df = pd.read_csv(closet_csv, dtype=str)
+    if "type" not in df.columns:          # older pieces have no type yet
+        df["type"] = ""
+    return df.fillna({"type": ""})
 
 
-def add_item(email, file, category, color, name):
+def add_item(email, file, category, color, name, item_type=""):
     if file is None or not file.filename:
         return False, "Choose a photo first."
     if category not in CATEGORIES:
@@ -146,7 +210,7 @@ def add_item(email, file, category, color, name):
     closet_csv, _ = get_user_files(email)
     df = pd.read_csv(closet_csv, dtype=str)
     row = {"item_id": item_id, "image_path": filename, "category": category,
-           "color": color.strip().lower(), "name": name.strip(),
+           "color": color.strip().lower(), "name": name.strip(), "type": item_type,
            "date_added": datetime.now().strftime("%Y-%m-%d")}
     pd.concat([df, pd.DataFrame([row])], ignore_index=True).to_csv(closet_csv, index=False)
     return True, "Added to your closet."
@@ -184,7 +248,6 @@ def save_outfit(email, weather, temperature, ids):
     pd.concat([df, pd.DataFrame([row])], ignore_index=True).to_csv(history_csv, index=False)
 
 
-# ---- NEW (for the calendar): paste at the bottom of src/database.py too ----
 
 def get_history(email):
     """Returns {'YYYY-MM-DD': {'weather', 'temperature', 'items': [...]}} (last entry per day wins)."""

@@ -10,8 +10,8 @@
     {% for it in closet %}
     <article class="item" data-cat="{{ it.category }}">
       <img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}" loading="lazy">
-      <p>{{ it.name }}<br><small>{{ t(it.category.title()) }}, {{ t(it.color|string) }}</small></p>
-      <form action="/closet/delete/{{ it.item_id }}" method="POST" data-confirm="{{ t('Remove this piece?') }}"><button class="link">{{ t("Remove") }}</button></form>
+      <p>{{ it.name }}<br><small>{{ t(it.category.title()) }}{% if it.type %}, {{ t(type_labels.get(it.type, it.type)) }}{% endif %}, {{ t(it.color|string) }}</small></p>
+      <form action="/closet/delete/{{ it.item_id }}" method="POST" data-confirm="{{ t('Remove this piece?') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">{{ t("Remove") }}</button></form>
     </article>
     {% endfor %}
   </div>

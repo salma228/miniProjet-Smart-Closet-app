@@ -3,7 +3,9 @@ from flask import (Flask, render_template, request, redirect, url_for,
 from functools import wraps
 from datetime import date
 import calendar as pycal
+import hmac
 import os
+import secrets
 import sys
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
@@ -12,10 +14,29 @@ import email_utils
 import recommender  # the file containing get_outfit_recommendation
 import translations
 import weather_labels
+import ai_stylist
 
 WEATHER_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "processed", "weather_en.csv")
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "salma_super_secret_key_2026")
+
+
+def _load_secret_key():
+    """The key that signs login cookies: from the SECRET_KEY setting, or a random one saved in .secret_key."""
+    key = os.environ.get("SECRET_KEY")
+    if key:
+        return key
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".secret_key")
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write(secrets.token_hex(32))
+    with open(path) as f:
+        return f.read().strip()
+
+
+app.secret_key = _load_secret_key()
+app.config["SESSION_COOKIE_HTTPONLY"] = True     # scripts can't read the cookie
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"    # other sites can't send it along with their requests
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("SECURE_COOKIES") == "1"   # https only (live site)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB uploads
 database.initialize_db()
 
@@ -38,6 +59,54 @@ def set_lang(code):
     return redirect(request.referrer or url_for('login'))
 
 
+def csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(16)
+    return session["csrf_token"]
+
+
+@app.context_processor
+def inject_csrf():
+    return dict(csrf_token=csrf_token)
+
+
+@app.before_request
+def csrf_protect():
+    """Every form must carry the secret token of this browser, so other sites can't submit forms for you."""
+    if request.method == "POST":
+        sent = request.form.get("csrf_token", "")
+        if not sent or not hmac.compare_digest(sent, session.get("csrf_token", "")):
+            abort(400)
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    return resp
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    flash("Your session expired. Please try again.", "error")
+    return redirect(url_for("login") if not session.get("logged_in") else url_for("dashboard"))
+
+
+@app.errorhandler(413)
+def too_large(e):
+    flash("That file is too large (max 8 MB).", "error")
+    return redirect(url_for("add_page") if session.get("logged_in") else url_for("login"))
+
+
+def start_session(email, username):
+    """Log in with a fresh session (keeps only language and theme)."""
+    keep = {k: session[k] for k in ("lang", "dark_mode") if k in session}
+    session.clear()
+    session.update(keep)
+    session.update(logged_in=True, email=email, username=username)
+
+
 def login_required(view):
     @wraps(view)
     def wrapped(*a, **kw):
@@ -53,14 +122,13 @@ def login():
     if session.get('logged_in'):
         return redirect(url_for('dashboard'))
     if request.method == 'POST':
-        success, username, email = database.authenticate_user(
+        status, username, email = database.authenticate_user(
             request.form['login_input'], request.form['password'])
-        if success:
-            session['logged_in'] = True
-            session['email'] = email
-            session['username'] = username
+        if status == "ok":
+            start_session(email, username)
             return redirect(url_for('dashboard'))
-        flash("Incorrect email/username or password", "error")
+        flash("Too many attempts. Try again in a few minutes." if status == "locked"
+              else "Incorrect email/username or password", "error")
     return render_template('login.html')
 
 
@@ -70,9 +138,7 @@ def signup():
     username = request.form['username'].strip()
     success, message = database.register_user(email, username, request.form['password'])
     if success:
-        session['logged_in'] = True
-        session['email'] = email
-        session['username'] = username
+        start_session(email, username)
         flash("Welcome! Your account is ready.", "success")
         return redirect(url_for('dashboard'))
     flash(message, "error")
@@ -84,12 +150,11 @@ def reset():
     action = request.form.get('action')
     email = request.form.get('reset_email')
     if action == 'send_code':
-        token = database.generate_reset_token(email)
+        token = database.generate_reset_token(email or "")
         if token:
             email_utils.send_reset_email(email, token)
-            flash("Code sent! Check your email (or terminal).", "success")
-        else:
-            flash("Email not found.", "error")
+        # same answer whether or not the email exists, so strangers can't find out who has an account
+        flash("If that email is registered, a code has been sent.", "success")
     elif action == 'reset_password':
         success, msg = database.reset_password(
             email, request.form.get('reset_code'), request.form.get('new_password'))
@@ -102,7 +167,9 @@ def render_stylist(result=None, weather=None, temp=None):
     return render_template(
         'dashboard.html', result=result, weather=weather, temp=temp,
         weather_options=weather_labels.get_options(WEATHER_CSV),
-        closet_count=len(database.get_closet(session['email'])))
+        closet_count=len(database.get_closet(session['email'])),
+        occasions=ai_stylist.OCCASION_LABELS, occ_names=dict(ai_stylist.OCCASION_LABELS),
+        occasion=(result or {}).get('occasion'))
 
 
 @app.route('/dashboard')
@@ -124,12 +191,16 @@ def recommend():
         flash("Pick the weather first.", "error")
         return redirect(url_for('dashboard'))
     temp = int(temp) if temp.is_integer() else temp
+    occasion = request.form.get('occasion', 'casual')
+    if occasion not in ai_stylist.DATASET_ACTIVITY:
+        occasion = 'casual'
     result = recommender.get_outfit_recommendation(
-        session['email'], weather_labels.to_dataset(weather), temp)
+        session['email'], weather_labels.to_dataset(weather), temp, occasion)
     if result.get("error"):
         flash(result["error"], "error")
         return redirect(url_for('dashboard'))
     result['weather'] = weather  # show what the person picked
+    result['occasion'] = occasion
     return render_stylist(result, weather, temp)
 
 
@@ -149,13 +220,15 @@ def wear():
 @login_required
 def wardrobe():
     closet = database.get_closet(session['email']).to_dict('records')
-    return render_template('wardrobe.html', closet=closet, categories=database.CATEGORIES)
+    return render_template('wardrobe.html', closet=closet, categories=database.CATEGORIES,
+                           type_labels=ai_stylist.TYPE_LABELS)
 
 
 @app.route('/add')
 @login_required
 def add_page():
-    return render_template('add_item.html', categories=database.CATEGORIES)
+    return render_template('add_item.html', categories=database.CATEGORIES,
+                           types=ai_stylist.TYPES, type_labels=ai_stylist.TYPE_LABELS)
 
 
 @app.route('/closet/add', methods=['POST'])
@@ -163,8 +236,12 @@ def add_page():
 def closet_add():
     f = next((request.files[k] for k in ("image", "shot")
               if k in request.files and request.files[k].filename), None)
-    ok, msg = database.add_item(session['email'], f, request.form.get('category'),
-                                request.form.get('color', ''), request.form.get('name', ''))
+    category = request.form.get('category')
+    item_type = request.form.get('type', '')
+    if item_type not in ai_stylist.TYPES.get(category, []):
+        item_type = ''
+    ok, msg = database.add_item(session['email'], f, category, request.form.get('color', ''),
+                                request.form.get('name', ''), item_type)
     flash(msg, "success" if ok else "error")
     return redirect(url_for('wardrobe' if ok else 'add_page'))
 
@@ -240,4 +317,5 @@ def logout():
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    host = os.environ.get("HOST", "127.0.0.1")        # set HOST=0.0.0.0 to test from your phone
+    app.run(host=host, debug=(host == "127.0.0.1"))   # debug mode only when it's just your own PC

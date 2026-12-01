@@ -78,7 +78,7 @@
       <label class="tempf">{{ t("Temp °C") }} <input type="number" name="temperature" min="-30" max="55" step="1" value="{{ temp if temp is not none else 20 }}"></label>
     </div>
     <div class="pills occ" role="radiogroup" aria-label="{{ t('Occasion') }}">
-      {% for key, label in occasions %}
+      {% for key, label in occasions.items() %}
       <label class="pill"><input type="radio" name="occasion" value="{{ key }}" {{ 'checked' if (occasion == key or (not occasion and loop.first)) }}><span>{{ t(label) }}</span></label>
       {% endfor %}
     </div>

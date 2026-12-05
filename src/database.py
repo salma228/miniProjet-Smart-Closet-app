@@ -4,11 +4,11 @@ import hmac
 import hashlib
 import secrets
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageOps
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
 
-CATEGORIES = ["TOP", "BOTTOM", "OUTER", "FOOTWEAR", "HIJAB"]
+CATEGORIES = ["TOP", "BOTTOM", "DRESS", "OUTER", "FOOTWEAR", "HIJAB"]
 
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 data_dir = os.path.join(base_dir, "data")
@@ -21,8 +21,10 @@ MAX_FAILED_LOGINS = 5     # wrong passwords before the account is locked
 LOCK_MINUTES = 10         # how long the lock lasts
 MAX_RESET_TRIES = 5       # wrong reset codes before the code is cancelled
 TIME_FMT = "%Y-%m-%d %H:%M:%S"
+LOCKED_MSG = "Too many attempts. Try again in a few minutes."
+BAD_PASSWORD_MSG = "Current password is incorrect."
 USER_COLUMNS = ["email", "username", "password_hash", "reset_token", "token_expiry",
-                "failed_logins", "locked_until", "reset_attempts"]
+                "failed_logins", "locked_until", "reset_attempts", "session_stamp"]
 
 
 def initialize_db():
@@ -94,9 +96,27 @@ def register_user(email, username, password):
     if username.lower() in df["username"].str.lower().values:
         return False, "Username already taken."
     row = {c: "" for c in USER_COLUMNS}
-    row.update(email=email, username=username, password_hash=hash_password(password))
+    row.update(email=email, username=username, password_hash=hash_password(password),
+               session_stamp=_new_stamp())
     _save_users(pd.concat([df, pd.DataFrame([row])], ignore_index=True))
     return True, "Account created successfully!"
+
+
+def _new_stamp():
+    return secrets.token_hex(8)
+
+
+def _is_locked(df, i):
+    return bool(df.at[i, "locked_until"]) and not _expired(df.at[i, "locked_until"])
+
+
+def _record_failure(df, i):
+    """Count a wrong password; lock the account after too many."""
+    fails = int(df.at[i, "failed_logins"] or 0) + 1
+    if fails >= MAX_FAILED_LOGINS:
+        df.at[i, "locked_until"] = (datetime.now() + timedelta(minutes=LOCK_MINUTES)).strftime(TIME_FMT)
+        fails = 0
+    df.at[i, "failed_logins"] = str(fails)
 
 
 def authenticate_user(login_input, password):
@@ -108,7 +128,7 @@ def authenticate_user(login_input, password):
         check_password_hash(_DUMMY_HASH, password)     # same work as a real check
         return "bad", None, None
     i = hits[0]
-    if df.at[i, "locked_until"] and not _expired(df.at[i, "locked_until"]):
+    if _is_locked(df, i):
         return "locked", None, None
     if verify_password(df.at[i, "password_hash"], password):
         if _is_legacy(df.at[i, "password_hash"]):
@@ -117,13 +137,88 @@ def authenticate_user(login_input, password):
         df.at[i, "locked_until"] = ""
         _save_users(df)
         return "ok", df.at[i, "username"], df.at[i, "email"]
-    fails = int(df.at[i, "failed_logins"] or 0) + 1
-    if fails >= MAX_FAILED_LOGINS:
-        df.at[i, "locked_until"] = (datetime.now() + timedelta(minutes=LOCK_MINUTES)).strftime(TIME_FMT)
-        fails = 0
-    df.at[i, "failed_logins"] = str(fails)
+    _record_failure(df, i)
     _save_users(df)
     return "bad", None, None
+
+
+# ---- sessions: a login stops working when the password changes or the account is deleted ----
+_stamp_cache = {"key": None, "map": {}}
+
+
+def get_stamp(email):
+    """The account's session stamp (created on first use for older accounts)."""
+    df = _users()
+    i = _row(df, email)
+    if i is None:
+        return None
+    if not df.at[i, "session_stamp"]:
+        df.at[i, "session_stamp"] = _new_stamp()
+        _save_users(df)
+    return df.at[i, "session_stamp"]
+
+
+def session_valid(email, stamp):
+    try:
+        st = os.stat(users_csv)
+    except OSError:
+        return False
+    key = (st.st_mtime_ns, st.st_size)
+    if _stamp_cache["key"] != key:                       # re-read the file only when it changed
+        df = _users()
+        _stamp_cache["map"] = {e.lower(): s for e, s in zip(df["email"], df["session_stamp"])}
+        _stamp_cache["key"] = key
+    stored = _stamp_cache["map"].get((email or "").lower())
+    return bool(stored and stamp) and hmac.compare_digest(stored, stamp)
+
+
+def change_password(email, current_password, new_password):
+    df = _users()
+    i = _row(df, email)
+    if i is None:
+        return False, BAD_PASSWORD_MSG
+    if _is_locked(df, i):
+        return False, LOCKED_MSG
+    if not verify_password(df.at[i, "password_hash"], current_password):
+        _record_failure(df, i)
+        _save_users(df)
+        return False, LOCKED_MSG if _is_locked(df, i) else BAD_PASSWORD_MSG
+    if len(new_password) < MIN_PASSWORD:
+        return False, "Password must be at least 8 characters."
+    if verify_password(df.at[i, "password_hash"], new_password):
+        return False, "New password must be different from the current one."
+    df.at[i, "password_hash"] = hash_password(new_password)
+    df.at[i, "failed_logins"] = ""
+    df.at[i, "locked_until"] = ""
+    df.at[i, "session_stamp"] = _new_stamp()            # logs out every other device
+    _save_users(df)
+    return True, "Password changed."
+
+
+def delete_account(email, password):
+    """Deletes the account, the wardrobe, the history and every photo."""
+    df = _users()
+    i = _row(df, email)
+    if i is None:
+        return False, BAD_PASSWORD_MSG
+    if _is_locked(df, i):
+        return False, LOCKED_MSG
+    if not verify_password(df.at[i, "password_hash"], password):
+        _record_failure(df, i)
+        _save_users(df)
+        return False, LOCKED_MSG if _is_locked(df, i) else BAD_PASSWORD_MSG
+    closet_csv, history_csv = _user_paths(email)
+    if os.path.exists(closet_csv):
+        photos = pd.read_csv(closet_csv, dtype=str, keep_default_na=False).get("image_path", [])
+        for name in photos:
+            path = os.path.join(images_dir, os.path.basename(name))
+            if name and os.path.exists(path):
+                os.remove(path)
+        os.remove(closet_csv)
+    if os.path.exists(history_csv):
+        os.remove(history_csv)
+    _save_users(df.drop(index=i))
+    return True, "Your account has been deleted."
 
 
 # ---- password reset ----
@@ -167,20 +262,25 @@ def reset_password(email, token, new_password):
         return generic
     for col in ("reset_token", "token_expiry", "reset_attempts", "failed_logins", "locked_until"):
         df.at[i, col] = ""
+    df.at[i, "session_stamp"] = _new_stamp()          # logs out every other device
     df.at[i, "password_hash"] = hash_password(new_password)
     _save_users(df)
     return True, "Password reset successfully! You can now log in."
 
 
-def get_user_files(email):
+def _user_paths(email):
     safe_email = "".join(x for x in email if x.isalnum())
-    closet_csv = os.path.join(data_dir, f"closet_{safe_email}.csv")
-    history_csv = os.path.join(data_dir, f"history_{safe_email}.csv")
+    return (os.path.join(data_dir, f"closet_{safe_email}.csv"),
+            os.path.join(data_dir, f"history_{safe_email}.csv"))
+
+
+def get_user_files(email):
+    closet_csv, history_csv = _user_paths(email)
 
     if not os.path.exists(closet_csv):
         pd.DataFrame(columns=["item_id", "image_path", "category", "color", "name", "date_added"]).to_csv(closet_csv, index=False)
     if not os.path.exists(history_csv):
-        pd.DataFrame(columns=["date", "weather", "temperature", "top_id", "bottom_id", "outer_id", "footwear_id", "hijab_id"]).to_csv(history_csv, index=False)
+        pd.DataFrame(columns=["date", "weather", "temperature", "top_id", "bottom_id", "dress_id", "outer_id", "footwear_id", "hijab_id"]).to_csv(history_csv, index=False)
     return closet_csv, history_csv
 
 
@@ -199,7 +299,7 @@ def add_item(email, file, category, color, name, item_type=""):
     if category not in CATEGORIES:
         return False, "Pick a valid category."
     try:
-        img = Image.open(file.stream).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(file.stream)).convert("RGB")
     except Exception:
         return False, "That file isn't a readable image."
     img.thumbnail((800, 800))
@@ -254,7 +354,7 @@ def get_history(email):
     closet = get_closet(email).drop_duplicates("item_id").set_index("item_id")
     _, history_csv = get_user_files(email)
     df = pd.read_csv(history_csv, dtype=str)
-    order = ["HIJAB", "OUTER", "TOP", "BOTTOM", "FOOTWEAR"]
+    order = ["HIJAB", "OUTER", "DRESS", "TOP", "BOTTOM", "FOOTWEAR"]
     out = {}
     for _, r in df.iterrows():
         items = []

@@ -1,5 +1,5 @@
 from flask import (Flask, render_template, request, redirect, url_for,
-                   session, flash as _flash, send_from_directory, abort)
+                   session, flash as _flash, send_from_directory, abort, jsonify)
 from functools import wraps
 from datetime import date
 import calendar as pycal
@@ -15,6 +15,7 @@ import recommender  # the file containing get_outfit_recommendation
 import translations
 import weather_labels
 import ai_stylist
+import vision
 
 WEATHER_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "processed", "weather_en.csv")
 app = Flask(__name__)
@@ -99,18 +100,26 @@ def too_large(e):
     return redirect(url_for("add_page") if session.get("logged_in") else url_for("login"))
 
 
-def start_session(email, username):
-    """Log in with a fresh session (keeps only language and theme)."""
+def end_session():
+    """Log out (keeps only language and theme)."""
     keep = {k: session[k] for k in ("lang", "dark_mode") if k in session}
     session.clear()
     session.update(keep)
-    session.update(logged_in=True, email=email, username=username)
+
+
+def start_session(email, username):
+    end_session()
+    session.update(logged_in=True, email=email, username=username, stamp=database.get_stamp(email))
 
 
 def login_required(view):
     @wraps(view)
     def wrapped(*a, **kw):
         if not session.get("logged_in"):
+            return redirect(url_for("login"))
+        if not database.session_valid(session.get("email", ""), session.get("stamp", "")):
+            end_session()      # password changed elsewhere, or the account was deleted
+            flash("Your session expired. Please try again.", "error")
             return redirect(url_for("login"))
         return view(*a, **kw)
     return wrapped
@@ -246,6 +255,22 @@ def closet_add():
     return redirect(url_for('wardrobe' if ok else 'add_page'))
 
 
+@app.route('/api/suggest', methods=['POST'])
+@login_required
+def api_suggest():
+    """The AI looks at a photo and suggests a category and type (the person confirms)."""
+    f = request.files.get('image')
+    found = vision.suggest(f.read()) if f and f.filename else []
+    lang = session.get('lang', 'en')
+    out = []
+    for s in found:
+        label = translations.t(s['category'].title(), lang)
+        if s['type']:
+            label += ' · ' + translations.t(ai_stylist.TYPE_LABELS.get(s['type'], s['type']), lang)
+        out.append({**s, 'label': label})
+    return jsonify(suggestions=out)
+
+
 @app.route('/closet/delete/<item_id>', methods=['POST'])
 @login_required
 def closet_delete(item_id):
@@ -293,6 +318,39 @@ def profile():
 
 
 # ---------- misc ----------
+@app.route('/profile/password', methods=['POST'])
+@login_required
+def change_password_view():
+    new, confirm = request.form.get('new_password', ''), request.form.get('confirm_password', '')
+    if new != confirm:
+        flash("Passwords don't match.", "error")
+        return redirect(url_for('profile'))
+    ok, msg = database.change_password(session['email'], request.form.get('current_password', ''), new)
+    if msg == database.LOCKED_MSG:
+        end_session()
+        flash(msg, "error")
+        return redirect(url_for('login'))
+    if ok:
+        session['stamp'] = database.get_stamp(session['email'])    # stay logged in on this device
+    flash(msg, "success" if ok else "error")
+    return redirect(url_for('profile'))
+
+
+@app.route('/profile/delete', methods=['POST'])
+@login_required
+def delete_account_view():
+    if not request.form.get('confirm'):
+        flash("Please confirm to delete your account.", "error")
+        return redirect(url_for('profile'))
+    ok, msg = database.delete_account(session['email'], request.form.get('password', ''))
+    if ok or msg == database.LOCKED_MSG:
+        end_session()
+        flash(msg, "success" if ok else "error")
+        return redirect(url_for('login'))
+    flash(msg, "error")
+    return redirect(url_for('profile'))
+
+
 @app.route('/user_image/<filename>')
 @login_required
 def user_image(filename):
@@ -310,9 +368,7 @@ def toggle_theme():
 
 @app.route('/logout')
 def logout():
-    keep = {k: session[k] for k in ('lang', 'dark_mode') if k in session}
-    session.clear()
-    session.update(keep)
+    end_session()
     return redirect(url_for('login'))
 
 

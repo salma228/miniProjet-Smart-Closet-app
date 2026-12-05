@@ -14,4 +14,22 @@
     <a class="btn sm" href="/logout">{{ t("Log out") }}</a>
   </div>
 </div>
+<div class="card">
+  <h2>{{ t("Change password") }}</h2>
+  <form action="/profile/password" method="POST" class="form-col"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field"><span>{{ t("Current password") }}</span><input type="password" name="current_password" required autocomplete="current-password"></label>
+    <label class="field"><span>{{ t("New Password") }}</span><input type="password" name="new_password" required minlength="8" autocomplete="new-password"></label>
+    <label class="field"><span>{{ t("Confirm new password") }}</span><input type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
+    <button class="btn">{{ t("Update password") }}</button>
+  </form>
+</div>
+<div class="card">
+  <h2>{{ t("Delete account") }}</h2>
+  <p class="app-subtitle">{{ t("This permanently deletes your wardrobe, photos and outfit history. It cannot be undone.") }}</p>
+  <form action="/profile/delete" method="POST" class="form-col"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field"><span>{{ t("Current password") }}</span><input type="password" name="password" required autocomplete="current-password"></label>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required> {{ t("I understand this cannot be undone.") }}</label>
+    <button class="btn danger">{{ t("Delete my account") }}</button>
+  </form>
+</div>
 {% endblock %}

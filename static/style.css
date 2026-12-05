@@ -133,3 +133,6 @@ html[lang=ar],html[lang=ar] *{font-family:'Cairo',system-ui,sans-serif;letter-sp
 .send #city{flex:1;min-width:0}.send #go{flex:none}.send #tgl{flex:none}.btn.ghost.on{background:var(--purple);color:var(--surface);border-color:var(--purple)}
 .wstatus{font-size:.875rem;color:var(--muted);margin-top:6px;min-height:1.25em}
 .match{margin:0 0 10px;font-size:.875rem;color:var(--muted)}
+.occ{margin-bottom:8px}
+.card+.card{margin-top:16px}.card h2{font-size:1.125rem;margin-bottom:10px}.btn.danger{background:var(--err);color:var(--surface)}.check{display:flex;gap:8px;align-items:flex-start;font-size:.9rem}.check input{width:auto;margin-top:4px}
+.sug{margin-top:10px;font-size:.875rem;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}

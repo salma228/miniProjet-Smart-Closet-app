@@ -7,3 +7,16 @@ data/outfit_history.csv
 data/closet_*.csv
 data/history_*.csv
 .secret_key
+models/
+# VS Code settings
+.vscode/
+# Data and raw images
+data/
+*.zip
+# Image files (ignoring these anywhere in the project)
+*.jpg
+*.jpeg
+*.png
+*.onnx
+
+requirements_backup.txt

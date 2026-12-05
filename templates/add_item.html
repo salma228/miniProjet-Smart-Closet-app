@@ -14,6 +14,7 @@
       <label class="btn ghost sm upl">{{ t("Upload") }}<input type="file" name="image" id="up" accept="image/*"></label>
     </div>
     <input type="file" name="shot" id="shot" accept="image/*" capture="environment" hidden>
+    <div id="sug" class="sug" aria-live="polite" data-wait="{{ t('AI is looking at your photo…') }}" data-title="{{ t('AI suggestion, tap to use:') }}"></div>
   </div>
   <div class="form-col">
     <label class="field"><span>{{ t("Name") }}</span><input type="text" name="name" placeholder="Linen wide-leg trousers" required></label>
@@ -32,7 +33,23 @@
 const $=id=>document.getElementById(id),frame=$('frame'),vid=$('vid'),prev=$('prev'),openB=$('open'),snap=$('snap'),up=$('up'),shot=$('shot');
 let stream;
 function stop(){stream&&stream.getTracks().forEach(t=>t.stop());stream=null;vid.hidden=true;snap.hidden=true;openB.hidden=false}
-function show(f){prev.src=URL.createObjectURL(f);prev.hidden=false;vid.hidden=true;$('hint').hidden=true;frame.classList.add('has')}
+const sug=$('sug');
+function apply(s){$('cat').value=s.category;$('cat').dispatchEvent(new Event('change'));
+  const sel=document.querySelector('.typef[data-cat="'+s.category+'"] select');if(sel&&s.type)sel.value=s.type}
+async function suggest(f){
+  sug.textContent=sug.dataset.wait;
+  try{
+    const fd=new FormData();fd.append('image',f);fd.append('csrf_token',document.querySelector('input[name=csrf_token]').value);
+    const d=await(await fetch('/api/suggest',{method:'POST',body:fd})).json();
+    sug.textContent='';
+    if(!d.suggestions||!d.suggestions.length)return;
+    sug.append(sug.dataset.title+' ');
+    d.suggestions.forEach(s=>{const b=document.createElement('button');b.type='button';b.className='chip';
+      b.textContent=s.label+' '+Math.round(s.score*100)+'%';b.addEventListener('click',()=>apply(s));sug.appendChild(b)});
+    if(d.suggestions[0].score>=0.5)apply(d.suggestions[0]);
+  }catch(e){sug.textContent=''}
+}
+function show(f){suggest(f);prev.src=URL.createObjectURL(f);prev.hidden=false;vid.hidden=true;$('hint').hidden=true;frame.classList.add('has')}
 openB.onclick=async()=>{
   if(!(window.isSecureContext&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){shot.click();return}
   try{

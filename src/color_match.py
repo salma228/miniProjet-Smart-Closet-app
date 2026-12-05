@@ -12,7 +12,8 @@ SOFT = {frozenset(p) for p in [("black", "brown"), ("black", "navy")]}  # allowe
 
 # how much each pairing matters to the overall look
 WEIGHTS = {("TOP", "BOTTOM"): 3, ("OUTER", "TOP"): 2, ("OUTER", "BOTTOM"): 1,
-           ("FOOTWEAR", "BOTTOM"): 1, ("HIJAB", "TOP"): 2, ("HIJAB", "OUTER"): 1}
+           ("FOOTWEAR", "BOTTOM"): 1, ("HIJAB", "TOP"): 2, ("HIJAB", "OUTER"): 1,
+           ("DRESS", "OUTER"): 3, ("DRESS", "FOOTWEAR"): 1, ("HIJAB", "DRESS"): 2}   # a dress replaces top + bottom
 MAX_PER_CATEGORY = 8   # keeps big wardrobes fast
 
 

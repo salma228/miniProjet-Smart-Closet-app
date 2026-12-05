@@ -24,7 +24,7 @@
     <div class="bubble">
       {{ t("Here's what I'd wear:") }}
       <div class="look">
-        {% for cat in ['HIJAB','OUTER','TOP','BOTTOM','FOOTWEAR'] %}
+        {% for cat in ['HIJAB','OUTER','DRESS','TOP','BOTTOM','FOOTWEAR'] %}
           {% set it = result.outfit.get(cat) %}
           {% if it %}
             <div class="tile"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}">
@@ -78,7 +78,7 @@
       <label class="tempf">{{ t("Temp °C") }} <input type="number" name="temperature" min="-30" max="55" step="1" value="{{ temp if temp is not none else 20 }}"></label>
     </div>
     <div class="pills occ" role="radiogroup" aria-label="{{ t('Occasion') }}">
-      {% for key, label in occasions.items() %}
+      {% for key, label in occasions %}
       <label class="pill"><input type="radio" name="occasion" value="{{ key }}" {{ 'checked' if (occasion == key or (not occasion and loop.first)) }}><span>{{ t(label) }}</span></label>
       {% endfor %}
     </div>

@@ -23,7 +23,7 @@ def _records(df, warning=None):
 
 def _pool(closet_df, category, recently_worn_ids):
     """The pieces of one category that can be worn, or None if there are none."""
-    items = closet_df[closet_df["category"] == category]
+    items = closet_df[(closet_df["category"] == category) & (closet_df["blocked"] != "1")]   # hidden pieces are skipped
     if items.empty:
         return None
     if category in ("OUTER", "FOOTWEAR", "HIJAB"):
@@ -72,45 +72,65 @@ def get_outfit_recommendation(email, weather_input, temp_input, occasion="casual
 
     recently_worn_ids = database.get_items_worn_last_3_days(email)
 
-    # dress (one piece) or top + bottom (two pieces)?
+    # dress (one piece) or top + bottom (two pieces)? with 3 options we can offer both
     dress_pool = _pool(closet_df, "DRESS", recently_worn_ids)
     has_separates = _pool(closet_df, "TOP", recently_worn_ids) and _pool(closet_df, "BOTTOM", recently_worn_ids)
-    use_dress = bool(dress_pool) and (not has_separates or random.random() < DRESS_CHANCE.get(occasion, 0.35))
+    if dress_pool and has_separates:
+        n_dress = round(3 * DRESS_CHANCE.get(occasion, 0.35))
+    else:
+        n_dress = 3 if dress_pool else 0
+    use_dress, use_sep = n_dress > 0, n_dress < 3
 
-    required_categories = ["DRESS", "FOOTWEAR"] if use_dress else ["TOP", "BOTTOM", "FOOTWEAR"]
-    needs_outer = (spec["OUTER"] != "None") if spec else (rec_outer != "None")
-    if needs_outer or temp_band == "Cold":
-        required_categories.append("OUTER")
-
-    pools, missing_categories = {}, []
-    for category in required_categories:
-        pool = _pool(closet_df, category, recently_worn_ids)
-        if pool is None:
-            missing_categories.append(category)
-        else:
-            pools[category] = pool
-
-    if spec:
-        for category in list(pools):
-            pools[category] = _prefer_type(pools[category], category, spec.get(category))
-
+    extra = ["OUTER"] if ((spec["OUTER"] != "None") if spec else (rec_outer != "None")) or temp_band == "Cold" else []
+    required_sep = ["TOP", "BOTTOM", "FOOTWEAR"] + extra
+    required_dress = ["DRESS", "FOOTWEAR"] + extra
     hijab_pool = _pool(closet_df, "HIJAB", recently_worn_ids)
-    if hijab_pool:
-        pools["HIJAB"] = hijab_pool
 
-    chosen, match = color_match.best_outfit(pools)
+    def build(required):
+        pools, missing = {}, []
+        for category in required:
+            pool = _pool(closet_df, category, recently_worn_ids)
+            if pool is None:
+                missing.append(category)
+            else:
+                pools[category] = _prefer_type(pool, category, spec.get(category)) if spec else pool
+        if hijab_pool:
+            pools["HIJAB"] = hijab_pool
+        return pools, missing
 
-    final_outfit = {c: chosen.get(c) for c in required_categories}
-    final_outfit["HIJAB"] = chosen.get("HIJAB")
+    pools_sep, missing_sep = build(required_sep)
+    pools_dress, missing_dress = build(required_dress)
+    missing_categories = missing_dress if not use_sep else missing_sep
 
-    ai_info = None
-    if spec:
-        shown = dict(spec, TOP="Dress", BOTTOM="None") if use_dress else spec
-        ai_info = {"items": ai_stylist.describe(shown), "confidence": ai[1]}
+    sep_opts = color_match.best_outfits(pools_sep, 3) if use_sep else []
+    dress_opts = color_match.best_outfits(pools_dress, 3) if use_dress else []
+    picked = dress_opts[:n_dress] + sep_opts[:3 - n_dress]
+    for more in dress_opts[n_dress:] + sep_opts[3 - n_dress:]:        # fill up if one side had fewer
+        if len(picked) < 3:
+            picked.append(more)
+    if DRESS_CHANCE.get(occasion, 0.35) < 0.5:                          # show separates first
+        picked.sort(key=lambda o: "DRESS" in o[0])
+    picked.sort(key=lambda o: ("Great", "Good", "Okay").index(o[1]))    # then the best matches first
+
+    options = []
+    for combo, level in picked:
+        is_dress = "DRESS" in combo
+        required = required_dress if is_dress else required_sep
+        outfit = {c: combo.get(c) for c in required}
+        outfit["HIJAB"] = combo.get("HIJAB")
+        ai_info = None
+        if spec:
+            shown = dict(spec, TOP="Dress", BOTTOM="None") if is_dress else spec
+            ai_info = {"items": ai_stylist.describe(shown), "confidence": ai[1]}
+        options.append({"outfit": outfit, "match": level, "ai": ai_info})
+    if not options:                                                     # nothing wearable: show what is missing
+        options = [{"outfit": {c: None for c in (required_dress if not use_sep else required_sep)},
+                    "match": None, "ai": None}]
 
     response = {
-        "weather": weather_input, "temperature": temp_input, "match": match, "ai": ai_info,
-        "outfit": final_outfit, "missing_categories": missing_categories, "messages": [],
+        "weather": weather_input, "temperature": temp_input, "options": options,
+        "outfit": options[0]["outfit"], "match": options[0]["match"], "ai": options[0]["ai"],
+        "missing_categories": missing_categories, "messages": [],
     }
     for missing in missing_categories:
         response["messages"].append(f"I didn't find a {missing.lower()} in your closet. Do you want to add one or continue without it?")

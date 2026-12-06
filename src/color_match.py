@@ -49,19 +49,48 @@ def outfit_score(combo):
     return score, best
 
 
-def best_outfit(pools):
-    """pools: {category: [item dicts]}. Returns ({category: item}, 'Great'|'Good'|'Okay')."""
+FAVORITE_BONUS = 1.5   # a favourite piece wins close calls, but never beats a colour clash
+JITTER = 1.5           # a little randomness so "Try another" gives new outfits
+
+
+def _level(ratio):
+    return "Great" if ratio >= 0.85 else "Good" if ratio >= 0.6 else "Okay"
+
+
+def best_outfits(pools, n=3):
+    """Up to n different outfits, best first: [(combo, 'Great'|'Good'|'Okay'), ...]."""
     pools = {c: random.sample(v, min(len(v), MAX_PER_CATEGORY)) for c, v in pools.items() if v}
     cats = list(pools)
     if not cats:
-        return {}, None
-    scored, top = [], None
+        return []
+    scored = []
     for items in itertools.product(*(pools[c] for c in cats)):
         combo = dict(zip(cats, items))
         s, best = outfit_score(combo)
-        scored.append((s, combo))
-        top = s if top is None or s > top else top
-    chosen = random.choice([c for s, c in scored if s >= top - 1])   # a little variety
-    s, best = outfit_score(chosen)
-    ratio = max(s, 0) / best if best else 1
-    return chosen, ("Great" if ratio >= 0.85 else "Good" if ratio >= 0.6 else "Okay")
+        likes = sum(1 for i in combo.values() if str(i.get("favorite", "")) == "1")
+        scored.append((s + FAVORITE_BONUS * likes + random.uniform(0, JITTER), s, best, combo))
+    scored.sort(key=lambda row: -row[0])
+
+    def main_piece(combo):
+        return (combo.get("DRESS") or combo.get("TOP") or {}).get("item_id")
+
+    chosen, used = [], set()
+    for row in scored:                       # first: a different main piece in every outfit
+        if main_piece(row[3]) not in used:
+            chosen.append(row)
+            used.add(main_piece(row[3]))
+        if len(chosen) == n:
+            break
+    for row in scored:                       # then fill up with the next best combinations
+        if len(chosen) == n:
+            break
+        if all(row[3] is not c[3] for c in chosen):
+            chosen.append(row)
+    chosen.sort(key=lambda row: -row[0])
+    return [(row[3], _level(max(row[1], 0) / row[2] if row[2] else 1)) for row in chosen]
+
+
+def best_outfit(pools):
+    """The single best outfit (kept for older code)."""
+    found = best_outfits(pools, 1)
+    return found[0] if found else ({}, None)

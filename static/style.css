@@ -136,3 +136,12 @@ html[lang=ar],html[lang=ar] *{font-family:'Cairo',system-ui,sans-serif;letter-sp
 .occ{margin-bottom:8px}
 .card+.card{margin-top:16px}.card h2{font-size:1.125rem;margin-bottom:10px}.btn.danger{background:var(--err);color:var(--surface)}.check{display:flex;gap:8px;align-items:flex-start;font-size:.9rem}.check input{width:auto;margin-top:4px}
 .sug{margin-top:10px;font-size:.875rem;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.otabs{display:flex;gap:6px;margin:8px 0}
+.otab{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:99px;padding:4px 14px;font:inherit;font-size:.875rem;cursor:pointer}
+.otab[aria-selected=true]{background:var(--purple);color:var(--surface);border-color:var(--purple)}
+.otab:focus-visible,.pref:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.prefs{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.pref{border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:99px;padding:1px 8px;font:inherit;font-size:.75rem;cursor:pointer}
+.pref[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.pref.hide[aria-pressed=true]{background:var(--err);color:var(--surface);border-color:var(--err)}
+.is-hidden img{opacity:.35}

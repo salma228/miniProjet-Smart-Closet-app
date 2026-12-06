@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "_prefs.html" import prefs with context %}
 {% block title %}{{ t("Stylist") }}{% endblock %}
 {% block page %}
 <div class="chat">
@@ -17,32 +18,46 @@
     <div class="bubble">{{ t("Your wardrobe is empty. Add a few pieces first.") }}<div class="actions" style="margin-top:8px"><a class="btn sm" href="/add">{{ t("Add items") }}</a></div></div></div>
   {% endif %}
 
-  {% if result and result.outfit %}
+  {% if result and result.options %}
   <div class="msg me"><div class="bubble">{{ t(result.weather) }}, {{ result.temperature }}°C{% if result.occasion %} · {{ t(occ_names[result.occasion]) }}{% endif %}</div></div>
   <div class="msg" id="reply">
     <div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
     <div class="bubble">
       {{ t("Here's what I'd wear:") }}
-      <div class="look">
-        {% for cat in ['HIJAB','OUTER','DRESS','TOP','BOTTOM','FOOTWEAR'] %}
-          {% set it = result.outfit.get(cat) %}
-          {% if it %}
-            <div class="tile"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}">
-              <p><b>{{ t(cat.title()) }}</b>{{ it.name }}{% if it.warning %}<span class="warn">{{ t("You wore this recently (within 3 days)") }}</span>{% endif %}</p></div>
-          {% elif cat in result.missing_categories %}
-            <div class="tile missing"><div class="ph"></div><p><b>{{ t(cat.title()) }}</b>{{ t("None yet") }}</p></div>
-          {% endif %}
+      {% if result.options|length > 1 %}
+      <div class="otabs" role="tablist">
+        {% for o in result.options %}
+        <button type="button" class="otab" role="tab" data-t="opt-{{ loop.index0 }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ t("Outfit {n}", n=loop.index) }}</button>
         {% endfor %}
       </div>
-      {% if result.ai %}<p class="match">{{ t("AI style pick:") }} {% for k in result.ai['items'] %}{{ t(k) }}{{ ' · ' if not loop.last }}{% endfor %} ({{ t("{pct}% sure", pct=result.ai.confidence) }})</p>{% endif %}
-      {% if result.match %}<p class="match">{{ t("Color match: {level}", level=t(result.match)) }}</p>{% endif %}
-      <div class="actions">
+      {% endif %}
+      {% for o in result.options %}
+      <div class="opt" id="opt-{{ loop.index0 }}" {{ 'hidden' if not loop.first }}>
+        <div class="look">
+          {% for cat in ['HIJAB','OUTER','DRESS','TOP','BOTTOM','FOOTWEAR'] %}
+            {% set it = o.outfit.get(cat) %}
+            {% if it %}
+              <div class="tile {{ 'is-hidden' if it.blocked == '1' }}" data-item="{{ it.item_id }}"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}">
+                <p><b>{{ t(cat.title()) }}</b>{{ it.name }}{% if it.warning %}<span class="warn">{{ t("You wore this recently (within 3 days)") }}</span>{% endif %}</p>
+                {{ prefs(it) }}</div>
+            {% elif cat in result.missing_categories %}
+              <div class="tile missing"><div class="ph"></div><p><b>{{ t(cat.title()) }}</b>{{ t("None yet") }}</p></div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% if o.ai %}<p class="match">{{ t("AI style pick:") }} {% for k in o.ai['items'] %}{{ t(k) }}{{ ' · ' if not loop.last }}{% endfor %} ({{ t("{pct}% sure", pct=o.ai.confidence) }})</p>{% endif %}
+        {% if o.match %}<p class="match">{{ t("Color match: {level}", level=t(o.match)) }}</p>{% endif %}
+        {% if o.match %}
         <form action="/wear" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">
-          {% for cat, it in result.outfit.items() if it %}<input type="hidden" name="{{ cat|lower }}_id" value="{{ it.item_id }}">{% endfor %}
+          {% for cat, it in o.outfit.items() if it %}<input type="hidden" name="{{ cat|lower }}_id" value="{{ it.item_id }}">{% endfor %}
           <button class="btn sm">{{ t("Wear this today") }}</button>
         </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <div class="actions" style="margin-top:10px">
         <form action="/recommend" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">

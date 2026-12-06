@@ -259,6 +259,8 @@ def closet_add():
 @login_required
 def api_suggest():
     """The AI looks at a photo and suggests a category and type (the person confirms)."""
+    if not vision.available():
+        return jsonify(suggestions=[], reason="unavailable")
     f = request.files.get('image')
     found = vision.suggest(f.read()) if f and f.filename else []
     lang = session.get('lang', 'en')
@@ -268,7 +270,15 @@ def api_suggest():
         if s['type']:
             label += ' · ' + translations.t(ai_stylist.TYPE_LABELS.get(s['type'], s['type']), lang)
         out.append({**s, 'label': label})
-    return jsonify(suggestions=out)
+    return jsonify(suggestions=out, reason=None if out else "unsure")
+
+
+@app.route('/api/pref', methods=['POST'])
+@login_required
+def api_pref():
+    ok = database.set_pref(session['email'], request.form.get('item_id', ''),
+                           request.form.get('pref', ''), request.form.get('value') == '1')
+    return jsonify(ok=ok), (200 if ok else 400)
 
 
 @app.route('/closet/delete/<item_id>', methods=['POST'])

@@ -288,9 +288,10 @@ def get_user_files(email):
 def get_closet(email):
     closet_csv, _ = get_user_files(email)
     df = pd.read_csv(closet_csv, dtype=str)
-    if "type" not in df.columns:          # older pieces have no type yet
-        df["type"] = ""
-    return df.fillna({"type": ""})
+    for col in ("type", "favorite", "blocked"):      # older pieces don't have these columns yet
+        if col not in df.columns:
+            df[col] = ""
+    return df.fillna("")
 
 
 def add_item(email, file, category, color, name, item_type=""):
@@ -310,10 +311,27 @@ def add_item(email, file, category, color, name, item_type=""):
     closet_csv, _ = get_user_files(email)
     df = pd.read_csv(closet_csv, dtype=str)
     row = {"item_id": item_id, "image_path": filename, "category": category,
-           "color": color.strip().lower(), "name": name.strip(), "type": item_type,
+           "color": color.strip().lower(), "name": name.strip(), "type": item_type, "favorite": "", "blocked": "",
            "date_added": datetime.now().strftime("%Y-%m-%d")}
     pd.concat([df, pd.DataFrame([row])], ignore_index=True).to_csv(closet_csv, index=False)
     return True, "Added to your closet."
+
+
+def set_pref(email, item_id, pref, value):
+    """Mark a piece as a favourite, or hide it from the stylist. Returns False if it isn't yours."""
+    if pref not in ("favorite", "blocked"):
+        return False
+    closet_csv, _ = get_user_files(email)
+    df = pd.read_csv(closet_csv, dtype=str, keep_default_na=False)
+    for col in ("favorite", "blocked"):
+        if col not in df.columns:
+            df[col] = ""
+    hit = df["item_id"] == str(item_id)
+    if not hit.any():
+        return False
+    df.loc[hit, pref] = "1" if value else ""
+    df.to_csv(closet_csv, index=False)
+    return True
 
 
 def delete_item(email, item_id):

@@ -4,6 +4,7 @@ import pandas as pd
 import database
 import ai_stylist
 import color_match
+import outfit as ai_outfit
 import weather_labels
 
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,11 +22,30 @@ def _records(df, warning=None):
     return out
 
 
-def _pool(closet_df, category, recently_worn_ids):
+def _pool(closet_df, category, recently_worn_ids, temp_band=None):
     """The pieces of one category that can be worn, or None if there are none."""
     items = closet_df[(closet_df["category"] == category) & (closet_df["blocked"] != "1")]   # hidden pieces are skipped
     if items.empty:
         return None
+        
+    # --- Weather filter for cold/mild days ---
+    if category == "FOOTWEAR" and temp_band in ("Cold", "Mild"):
+        # Keywords that indicate summer footwear
+        cold_bad_words = ["sandal", "flip flop", "flip-flop", "slipper", "open toe", "open-toe", "slide"]
+        
+        # Check both the 'name' and 'type' columns for these words
+        def is_warm_shoe(row):
+            name = str(row.get('name', '')).lower()
+            item_type = str(row.get('type', '')).lower()
+            return not any(word in name or word in item_type for word in cold_bad_words)
+            
+        filtered_items = items[items.apply(is_warm_shoe, axis=1)]
+        
+        # If the user ONLY has sandals, we fall back to showing them anyway so the app doesn't break
+        if not filtered_items.empty:
+            items = filtered_items
+    # -----------------------------------------
+
     if category in ("OUTER", "FOOTWEAR", "HIJAB"):
         return _records(items)
     fresh = items[~items["item_id"].isin(recently_worn_ids)]
@@ -73,8 +93,9 @@ def get_outfit_recommendation(email, weather_input, temp_input, occasion="casual
     recently_worn_ids = database.get_items_worn_last_3_days(email)
 
     # dress (one piece) or top + bottom (two pieces)? with 3 options we can offer both
-    dress_pool = _pool(closet_df, "DRESS", recently_worn_ids)
-    has_separates = _pool(closet_df, "TOP", recently_worn_ids) and _pool(closet_df, "BOTTOM", recently_worn_ids)
+    dress_pool = _pool(closet_df, "DRESS", recently_worn_ids, temp_band)
+    has_separates = _pool(closet_df, "TOP", recently_worn_ids, temp_band) and _pool(closet_df, "BOTTOM", recently_worn_ids, temp_band)
+    
     if dress_pool and has_separates:
         n_dress = round(3 * DRESS_CHANCE.get(occasion, 0.35))
     else:
@@ -84,12 +105,12 @@ def get_outfit_recommendation(email, weather_input, temp_input, occasion="casual
     extra = ["OUTER"] if ((spec["OUTER"] != "None") if spec else (rec_outer != "None")) or temp_band == "Cold" else []
     required_sep = ["TOP", "BOTTOM", "FOOTWEAR"] + extra
     required_dress = ["DRESS", "FOOTWEAR"] + extra
-    hijab_pool = _pool(closet_df, "HIJAB", recently_worn_ids)
+    hijab_pool = _pool(closet_df, "HIJAB", recently_worn_ids, temp_band)
 
     def build(required):
         pools, missing = {}, []
         for category in required:
-            pool = _pool(closet_df, category, recently_worn_ids)
+            pool = _pool(closet_df, category, recently_worn_ids, temp_band)
             if pool is None:
                 missing.append(category)
             else:
@@ -102,12 +123,15 @@ def get_outfit_recommendation(email, weather_input, temp_input, occasion="casual
     pools_dress, missing_dress = build(required_dress)
     missing_categories = missing_dress if not use_sep else missing_sep
 
-    sep_opts = color_match.best_outfits(pools_sep, 3) if use_sep else []
-    dress_opts = color_match.best_outfits(pools_dress, 3) if use_dress else []
+    # Use the AI to rank the outfits!
+    sep_opts = ai_outfit.rank_outfits(pools_sep, 3) if use_sep else []
+    dress_opts = ai_outfit.rank_outfits(pools_dress, 3) if use_dress else []
+    
     picked = dress_opts[:n_dress] + sep_opts[:3 - n_dress]
     for more in dress_opts[n_dress:] + sep_opts[3 - n_dress:]:        # fill up if one side had fewer
         if len(picked) < 3:
             picked.append(more)
+            
     if DRESS_CHANCE.get(occasion, 0.35) < 0.5:                          # show separates first
         picked.sort(key=lambda o: "DRESS" in o[0])
     picked.sort(key=lambda o: ("Great", "Good", "Okay").index(o[1]))    # then the best matches first
@@ -123,6 +147,7 @@ def get_outfit_recommendation(email, weather_input, temp_input, occasion="casual
             shown = dict(spec, TOP="Dress", BOTTOM="None") if is_dress else spec
             ai_info = {"items": ai_stylist.describe(shown), "confidence": ai[1]}
         options.append({"outfit": outfit, "match": level, "ai": ai_info})
+        
     if not options:                                                     # nothing wearable: show what is missing
         options = [{"outfit": {c: None for c in (required_dress if not use_sep else required_sep)},
                     "match": None, "ai": None}]

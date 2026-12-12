@@ -217,6 +217,8 @@ def delete_account(email, password):
         os.remove(closet_csv)
     if os.path.exists(history_csv):
         os.remove(history_csv)
+    if os.path.exists(_fav_path(email)):
+        os.remove(_fav_path(email))
     _save_users(df.drop(index=i))
     return True, "Your account has been deleted."
 
@@ -334,6 +336,27 @@ def set_pref(email, item_id, pref, value):
     return True
 
 
+def update_item(email, item_id, name, category, color, item_type=""):
+    """Change the name, category, colour or type of a piece."""
+    if category not in CATEGORIES:
+        return False, "Pick a valid category."
+    name, color = name.strip(), color.strip().lower()
+    if not name or not color:
+        return False, "Please fill in the name and color."
+    closet_csv, _ = get_user_files(email)
+    df = pd.read_csv(closet_csv, dtype=str, keep_default_na=False)
+    for col in ("type", "favorite", "blocked"):
+        if col not in df.columns:
+            df[col] = ""
+    hit = df["item_id"] == str(item_id)
+    if not hit.any():
+        return False, "Piece not found."
+    for col, value in (("name", name), ("category", category), ("color", color), ("type", item_type)):
+        df.loc[hit, col] = value
+    df.to_csv(closet_csv, index=False)
+    return True, "Changes saved."
+
+
 def delete_item(email, item_id):
     closet_csv, _ = get_user_files(email)
     df = pd.read_csv(closet_csv, dtype=str)
@@ -343,6 +366,74 @@ def delete_item(email, item_id):
         if os.path.exists(path):
             os.remove(path)
     df[df["item_id"].astype(str) != str(item_id)].to_csv(closet_csv, index=False)
+
+
+# ---- favourite outfits ----
+# Stored in "closet_outfits_<email>.csv" so the existing .gitignore rule  data/closet_*.csv  already covers it.
+FAV_COLUMNS = ["fav_id", "created", "sig"] + [f"{c.lower()}_id" for c in CATEGORIES]
+FAV_ORDER = ["HIJAB", "OUTER", "DRESS", "TOP", "BOTTOM", "FOOTWEAR"]
+
+
+def _fav_path(email):
+    safe = "".join(x for x in email if x.isalnum())
+    return os.path.join(data_dir, f"closet_outfits_{safe}.csv")
+
+
+def _read_favs(email):
+    path = _fav_path(email)
+    if not os.path.exists(path):
+        return pd.DataFrame(columns=FAV_COLUMNS)
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    for c in FAV_COLUMNS:
+        if c not in df.columns:
+            df[c] = ""
+    return df
+
+
+def outfit_signature(ids):
+    return "|".join(sorted(i for i in ids if i))
+
+
+def favorite_signatures(email):
+    return set(_read_favs(email)["sig"])
+
+
+def toggle_favorite_outfit(email, ids):
+    """ids: {'TOP': id, ...}. Saves the outfit, or removes it if it was already saved. Returns True/False/None."""
+    own = set(get_closet(email)["item_id"])
+    ids = {c: i for c, i in ids.items() if c in CATEGORIES and i in own}     # only this person's pieces
+    if not ids:
+        return None
+    sig = outfit_signature(ids.values())
+    df = _read_favs(email)
+    if (df["sig"] == sig).any():
+        df[df["sig"] != sig].to_csv(_fav_path(email), index=False)
+        return False
+    row = {c: "" for c in FAV_COLUMNS}
+    row.update(fav_id=uuid.uuid4().hex[:8], created=datetime.now().strftime("%Y-%m-%d"), sig=sig)
+    row.update({f"{c.lower()}_id": i for c, i in ids.items()})
+    pd.concat([df, pd.DataFrame([row])], ignore_index=True).to_csv(_fav_path(email), index=False)
+    return True
+
+
+def get_favorite_outfits(email):
+    closet = get_closet(email).drop_duplicates("item_id").set_index("item_id")
+    out = []
+    for _, r in _read_favs(email).iterrows():
+        items = []
+        for cat in FAV_ORDER:
+            iid = r.get(f"{cat.lower()}_id", "")
+            if iid and iid in closet.index:                  # pieces you deleted are skipped
+                it = closet.loc[iid]
+                items.append({"category": cat, "item_id": iid, "name": it["name"], "image_path": it["image_path"]})
+        if items:
+            out.append({"fav_id": r["fav_id"], "created": r["created"], "items": items})
+    return out
+
+
+def remove_favorite_outfit(email, fav_id):
+    df = _read_favs(email)
+    df[df["fav_id"] != str(fav_id)].to_csv(_fav_path(email), index=False)
 
 
 def get_items_worn_last_3_days(email):
@@ -371,7 +462,7 @@ def get_history(email):
     """Returns {'YYYY-MM-DD': {'weather', 'temperature', 'items': [...]}} (last entry per day wins)."""
     closet = get_closet(email).drop_duplicates("item_id").set_index("item_id")
     _, history_csv = get_user_files(email)
-    df = pd.read_csv(history_csv, dtype=str)
+    df = pd.read_csv(history_csv, dtype=str, keep_default_na=False)
     order = ["HIJAB", "OUTER", "DRESS", "TOP", "BOTTOM", "FOOTWEAR"]
     out = {}
     for _, r in df.iterrows():

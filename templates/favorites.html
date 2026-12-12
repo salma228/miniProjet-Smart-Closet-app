@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+{% block title %}{{ t("Favorites") }}{% endblock %}
+{% block page %}
+{% if favs %}
+<div class="favs">
+  {% for f in favs %}
+  <article class="card fav">
+    <div class="look">
+      {% for it in f['items'] %}
+      <div class="tile"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}" loading="lazy"><p><b>{{ t(it.category.title()) }}</b>{{ it.name }}</p></div>
+      {% endfor %}
+    </div>
+    <div class="actions">
+      <form action="/wear" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="weather" value=""><input type="hidden" name="temperature" value="">
+        {% for it in f['items'] %}<input type="hidden" name="{{ it.category|lower }}_id" value="{{ it.item_id }}">{% endfor %}
+        <button class="btn sm">{{ t("Wear this today") }}</button>
+      </form>
+      <form action="/favorites/remove/{{ f.fav_id }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn ghost sm">{{ t("Remove") }}</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty">{{ t("No favorite outfits yet. Tap Save outfit under an outfit you like.") }}<br><a class="btn sm" href="/dashboard">{{ t("Stylist") }}</a></div>
+{% endif %}
+{% endblock %}

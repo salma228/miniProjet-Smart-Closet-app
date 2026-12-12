@@ -208,6 +208,10 @@ def recommend():
     if result.get("error"):
         flash(result["error"], "error")
         return redirect(url_for('dashboard'))
+    saved = database.favorite_signatures(session['email'])
+    for o in result['options']:                                  # is this exact outfit already a favourite?
+        ids = [it['item_id'] for it in o['outfit'].values() if it]
+        o['saved'] = bool(ids) and database.outfit_signature(ids) in saved
     result['weather'] = weather  # show what the person picked
     result['occasion'] = occasion
     return render_stylist(result, weather, temp)
@@ -271,6 +275,52 @@ def api_suggest():
             label += ' · ' + translations.t(ai_stylist.TYPE_LABELS.get(s['type'], s['type']), lang)
         out.append({**s, 'label': label})
     return jsonify(suggestions=out, reason=None if out else "unsure")
+
+
+@app.route('/edit/<item_id>', methods=['GET', 'POST'])
+@login_required
+def edit_item(item_id):
+    closet = database.get_closet(session['email'])
+    rows = closet[closet['item_id'] == item_id].to_dict('records')
+    if not rows:
+        abort(404)
+    item = rows[0]
+    if request.method == 'POST':
+        category = request.form.get('category')
+        item_type = request.form.get('type', '')
+        if item_type not in ai_stylist.TYPES.get(category, []):
+            item_type = ''
+        ok, msg = database.update_item(session['email'], item_id, request.form.get('name', ''),
+                                       category, request.form.get('color', ''), item_type)
+        flash(msg, "success" if ok else "error")
+        return redirect(url_for('wardrobe') if ok else url_for('edit_item', item_id=item_id))
+    colors = ['black', 'white', 'beige', 'grey', 'navy', 'brown', 'red', 'pink', 'green', 'blue', 'purple', 'yellow']
+    if item['color'] and item['color'] not in colors:
+        colors.append(item['color'])                         # keep an older, free-text colour
+    return render_template('edit_item.html', item=item, categories=database.CATEGORIES, colors=colors,
+                           types=ai_stylist.TYPES, type_labels=ai_stylist.TYPE_LABELS,
+                           current_type=ai_stylist.item_type(item, item['category']))
+
+
+@app.route('/favorites')
+@login_required
+def favorites():
+    return render_template('favorites.html', favs=database.get_favorite_outfits(session['email']))
+
+
+@app.route('/favorites/remove/<fav_id>', methods=['POST'])
+@login_required
+def favorite_remove(fav_id):
+    database.remove_favorite_outfit(session['email'], fav_id)
+    return redirect(url_for('favorites'))
+
+
+@app.route('/api/fav-outfit', methods=['POST'])
+@login_required
+def api_fav_outfit():
+    ids = {c: request.form.get(f"{c.lower()}_id", "") for c in database.CATEGORIES}
+    saved = database.toggle_favorite_outfit(session['email'], ids)
+    return jsonify(saved=bool(saved), ok=saved is not None), (200 if saved is not None else 400)
 
 
 @app.route('/api/pref', methods=['POST'])

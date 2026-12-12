@@ -52,7 +52,10 @@
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">
           {% for cat, it in o.outfit.items() if it %}<input type="hidden" name="{{ cat|lower }}_id" value="{{ it.item_id }}">{% endfor %}
-          <button class="btn sm">{{ t("Wear this today") }}</button>
+          <div class="actions">
+            <button class="btn sm">{{ t("Wear this today") }}</button>
+            <button type="button" class="btn ghost sm" data-favout aria-pressed="{{ 'true' if o.saved else 'false' }}"><span class="off">&#9829; {{ t("Save outfit") }}</span><span class="on">&#9829; {{ t("Saved") }}</span></button>
+          </div>
         </form>
         {% endif %}
       </div>

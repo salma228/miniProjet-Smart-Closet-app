@@ -26,7 +26,7 @@
 <section class="detail">
   <h3>{{ t(sel_parts[0]) }}, {{ sel_parts[2] }} {{ t(sel_parts[1]) }}</h3>
   {% if sel_entry %}
-    <p class="meta">{{ t(sel_entry.weather) }}, {{ sel_entry.temperature }}°C</p>
+    <p class="meta">{% if sel_entry.weather %}{{ t(sel_entry.weather) }}, {{ sel_entry.temperature }}°C{% endif %}</p>
     <div class="look">
       {% for it in sel_entry['items'] %}
       <div class="tile"><img src="{{ url_for('user_image', filename=it.image_path) }}" alt="{{ it.name }}"><p><b>{{ t(it.category.title()) }}</b>{{ it.name }}</p></div>

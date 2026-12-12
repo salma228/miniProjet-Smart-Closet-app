@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{% block title %}{{ t("Edit piece") }}{% endblock %}
+{% block page %}
+<form action="/edit/{{ item.item_id }}" method="POST" class="add-grid"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div>
+    <div class="frame has"><img src="{{ url_for('user_image', filename=item.image_path) }}" alt="{{ item.name }}"></div>
+  </div>
+  <div class="form-col">
+    <label class="field"><span>{{ t("Name") }}</span><input type="text" name="name" value="{{ item.name }}" required></label>
+    <label class="field"><span>{{ t("Category") }}</span>
+      <select name="category" id="cat">{% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == item.category }}>{{ t(c.title()) }}</option>{% endfor %}</select></label>
+    {% for c, opts in types.items() if opts %}
+    <label class="field typef" data-cat="{{ c }}" {{ 'hidden' if c != item.category }}><span>{{ t("Type (optional)") }}</span>
+      <select name="type" {{ 'disabled' if c != item.category }}><option value="">{{ t("Not sure") }}</option>{% for o in opts %}<option value="{{ o }}" {{ 'selected' if (c == item.category and o == current_type) }}>{{ t(type_labels[o]) }}</option>{% endfor %}</select></label>
+    {% endfor %}
+    <label class="field"><span>{{ t("Main color") }}</span>
+      <select name="color">{% for c in colors %}<option value="{{ c }}" {{ 'selected' if c == item.color }}>{{ t(c) }}</option>{% endfor %}</select></label>
+    <div class="actions"><button class="btn" style="flex:1">{{ t("Save changes") }}</button><a class="btn ghost" href="/wardrobe" style="width:auto">{{ t("Cancel") }}</a></div>
+  </div>
+</form>
+<script>
+const cat=document.getElementById('cat');
+cat.addEventListener('change',()=>document.querySelectorAll('.typef').forEach(l=>{const on=l.dataset.cat===cat.value;l.hidden=!on;l.querySelector('select').disabled=!on}));
+</script>
+{% endblock %}

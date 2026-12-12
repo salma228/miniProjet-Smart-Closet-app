@@ -145,3 +145,8 @@ html[lang=ar],html[lang=ar] *{font-family:'Cairo',system-ui,sans-serif;letter-sp
 .pref[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .pref.hide[aria-pressed=true]{background:var(--err);color:var(--surface);border-color:var(--err)}
 .is-hidden img{opacity:.35}
+a.pref{text-decoration:none;display:inline-block}
+[data-favout] .on{display:none}[data-favout][aria-pressed=true] .on{display:inline}[data-favout][aria-pressed=true] .off{display:none}
+[data-favout][aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.favs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.card.fav{max-width:none;margin-top:0}

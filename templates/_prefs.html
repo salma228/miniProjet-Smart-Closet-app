@@ -1,6 +1,7 @@
 {% macro prefs(it) %}
 <div class="prefs">
   <button type="button" class="pref" data-id="{{ it.item_id }}" data-pref="favorite" aria-pressed="{{ 'true' if it.favorite == '1' else 'false' }}" title="{{ t('Favorite') }}" aria-label="{{ t('Favorite') }}">&#9829;</button>
+  <a class="pref" href="/edit/{{ it.item_id }}" title="{{ t('Edit') }}">{{ t("Edit") }}</a>
   <button type="button" class="pref hide" data-id="{{ it.item_id }}" data-pref="blocked" aria-pressed="{{ 'true' if it.blocked == '1' else 'false' }}" title="{{ t('Never suggest this piece') }}">{{ t("Hide") }}</button>
 </div>
 {% endmacro %}

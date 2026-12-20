@@ -159,6 +159,8 @@ TR.update({
  "Favorites": {"fr": "Favoris", "ar": "المفضلة"},
  "Save outfit": {"fr": "Garder cette tenue", "ar": "حفظ الإطلالة"}, "Saved": {"fr": "Enregistrée", "ar": "تم الحفظ"},
  "No favorite outfits yet. Tap Save outfit under an outfit you like.": {"fr": "Aucune tenue favorite pour l'instant. Touchez « Garder cette tenue » sous une tenue qui vous plaît.", "ar": "لا توجد إطلالات مفضلة بعد. اضغط «حفظ الإطلالة» أسفل إطلالة تعجبك."},
+ "City not found. Check the spelling or enter the weather manually.": {"fr": "Ville introuvable. Vérifiez l'orthographe ou saisissez la météo manuellement.", "ar": "لم يتم العثور على المدينة. تحقق من الإملاء أو أدخل الطقس يدويًا."},
+ "Choose the weather and enter the temperature.": {"fr": "Choisissez la météo et saisissez la température.", "ar": "اختر الطقس وأدخل درجة الحرارة."},
  "City": {"fr": "Ville", "ar": "المدينة"},
  "Use live weather": {"fr": "Météo en direct", "ar": "الطقس الآن"},
  "City not found.": {"fr": "Ville introuvable.", "ar": "لم يتم العثور على المدينة."},

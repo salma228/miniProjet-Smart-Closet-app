@@ -212,6 +212,7 @@ def recommend():
     for o in result['options']:                                  # is this exact outfit already a favourite?
         ids = [it['item_id'] for it in o['outfit'].values() if it]
         o['saved'] = bool(ids) and database.outfit_signature(ids) in saved
+    result['city'] = request.form.get('city', '').strip()[:80]
     result['weather'] = weather  # show what the person picked
     result['occasion'] = occasion
     return render_stylist(result, weather, temp)

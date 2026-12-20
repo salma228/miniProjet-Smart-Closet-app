@@ -19,7 +19,7 @@
   {% endif %}
 
   {% if result and result.options %}
-  <div class="msg me"><div class="bubble">{{ t(result.weather) }}, {{ result.temperature }}°C{% if result.occasion %} · {{ t(occ_names[result.occasion]) }}{% endif %}</div></div>
+  <div class="msg me"><div class="bubble">{% if result.city %}{{ result.city }}: {% endif %}{{ t(result.weather) }}, {{ result.temperature }}°C{% if result.occasion %} · {{ t(occ_names[result.occasion]) }}{% endif %}</div></div>
   <div class="msg" id="reply">
     <div class="agent-av" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></div>
     <div class="bubble">
@@ -65,6 +65,7 @@
           <input type="hidden" name="weather" value="{{ result.weather }}">
           <input type="hidden" name="temperature" value="{{ result.temperature }}">
           <input type="hidden" name="occasion" value="{{ result.occasion }}">
+          <input type="hidden" name="city" value="{{ result.city }}">
           <button class="btn ghost sm">{{ t("Try another") }}</button>
         </form>
       </div>
@@ -84,16 +85,17 @@
 {% block after %}
 <form class="composer" id="composer" action="/recommend" method="POST"
       data-need="{{ t('Type your city, or enter the weather manually.') }}"
-      data-nf="{{ t('City not found.') }}"
-      data-err="{{ t('Could not get the weather. Pick it manually.') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      data-nf="{{ t('City not found. Check the spelling or enter the weather manually.') }}"
+      data-choose="{{ t('Choose the weather and enter the temperature.') }}"
+      data-err="{{ t('Could not get the weather. Pick it manually.') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="city" id="city_label">
   <div class="composer-in">
     <div class="manual" id="manual" hidden>
       <div class="pills" role="radiogroup" aria-label="{{ t('Weather') }}">
         {% for w in weather_options %}
-        <label class="pill"><input type="radio" name="weather" value="{{ w }}" {{ 'checked' if (weather == w or (not weather and loop.first)) }}><span>{{ t(w) }}</span></label>
+        <label class="pill"><input type="radio" name="weather" value="{{ w }}"><span>{{ t(w) }}</span></label>
         {% endfor %}
       </div>
-      <label class="tempf">{{ t("Temp °C") }} <input type="number" name="temperature" min="-30" max="55" step="1" value="{{ temp if temp is not none else 20 }}"></label>
+      <label class="tempf">{{ t("Temp °C") }} <input type="number" name="temperature" min="-30" max="55" step="1" placeholder="18"></label>
     </div>
     <div class="pills occ" role="radiogroup" aria-label="{{ t('Occasion') }}">
       {% for key, label in occasions %}
@@ -111,15 +113,25 @@
 <script>
 document.getElementById('reply')?.scrollIntoView({block:'start'});
 (function(){
-const $=id=>document.getElementById(id),form=$('composer'),city=$('city'),st=$('wstatus'),man=$('manual'),tgl=$('tgl'),go=$('go'),D=form.dataset;
+const $=id=>document.getElementById(id),form=$('composer'),city=$('city'),label=$('city_label'),st=$('wstatus'),man=$('manual'),tgl=$('tgl'),go=$('go'),D=form.dataset;
 const KEYS={clear:['sun','clear'],cloud:['cloud','overcast'],fog:['fog','mist','cloud'],rain:['rain','drizzle','shower'],snow:['snow'],storm:['storm','thunder','rain']};
 function grp(c){if(c<=1)return'clear';if(c<=3)return'cloud';if(c===45||c===48)return'fog';if((c>=51&&c<=67)||(c>=80&&c<=82))return'rain';if((c>=71&&c<=77)||c===85||c===86)return'snow';if(c>=95)return'storm';return'cloud'}
-function setManual(on){man.hidden=!on;city.hidden=on;st.textContent='';tgl.setAttribute('aria-expanded',on);tgl.classList.toggle('on',on)}
+const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f\u064b-\u065f]/g,'').toLowerCase().trim();
+function lev(a,b){const m=a.length,n=b.length,d=[];for(let i=0;i<=m;i++){d.push([i]);}for(let j=1;j<=n;j++)d[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
+function clearWeather(){document.querySelectorAll('input[name=weather]').forEach(r=>r.checked=false);document.querySelector('input[name=temperature]').value='';label.value=''}
+function setManual(on){man.hidden=!on;city.hidden=on;st.textContent='';tgl.setAttribute('aria-expanded',on);tgl.classList.toggle('on',on);if(on)label.value=''}
 tgl.addEventListener('click',()=>setManual(man.hidden));
 async function live(c){
+  clearWeather();                                   // never keep the weather of an earlier search
   try{
-    const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(c)+'&language='+document.documentElement.lang)).json();
-    const p=g.results&&g.results[0];
+    const parts=c.split(',').map(s=>s.trim()),name=parts[0],region=parts[1],q=norm(name);
+    const lang=/[\u0600-\u06FF]/.test(c)?'ar':(document.documentElement.lang==='ar'?'en':document.documentElement.lang);
+    const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=10&name='+encodeURIComponent(name)+'&language='+lang)).json();
+    // the search is fuzzy: only accept a place whose name really matches what was typed (one typo allowed)
+    let found=(g.results||[]).filter(r=>{const n=norm(r.name);return n===q||(q.length>=5&&lev(n,q)<=1)});
+    if(region){const rr=norm(region);found=found.filter(r=>[r.country,r.admin1,r.country_code].some(x=>x&&norm(x).startsWith(rr)))}
+    const p=found[0];
     if(!p)return D.nf;
     const w=await(await fetch('https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&timezone=auto&latitude='+p.latitude+'&longitude='+p.longitude)).json();
     const radios=[...document.querySelectorAll('input[name=weather]')];
@@ -127,12 +139,16 @@ async function live(c){
     document.querySelector('input[name=temperature]').value=Math.round(w.current.temperature_2m);
     if(!hit)return D.err;
     hit.checked=true;
+    label.value=p.name+(p.country?', '+p.country:'');   // shown in the chat, so you can see which place was used
     try{localStorage.setItem('sc_city',c)}catch(e){}
     return null;
   }catch(e){return D.err}
 }
 form.addEventListener('submit',async e=>{
-  if(!man.hidden)return;
+  if(!man.hidden){                                    // manual mode: both values are required
+    if(!document.querySelector('input[name=weather]:checked')||document.querySelector('input[name=temperature]').value===''){e.preventDefault();st.textContent=D.choose}
+    return;
+  }
   e.preventDefault();
   const c=city.value.trim();
   if(!c){st.textContent=D.need;city.focus();return}
